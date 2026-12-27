@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ihd-cosmo"
+version = "0.1.0"
+description = "Canonical pure-Python cosmology engine, covariance-exact likelihood toolkit, CLI, and offline workbench for Information Horizon Dynamics (Rev 16.1/16.3)."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+authors = [
+    { name = "John Kyle Gregory" },
+]
+keywords = ["cosmology", "information-horizon-dynamics", "bao", "supernovae", "likelihood"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+    "astropy>=6.0",
+]
+
+[project.optional-dependencies]
+camb = [
+    "camb>=1.5",
+]
+lakehouse = [
+    "pyarrow>=15.0",
+    "duckdb>=1.0",
+    "psycopg[binary]>=3.1",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+ihd-cosmo = "ihd_cosmo.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ihd_cosmo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
