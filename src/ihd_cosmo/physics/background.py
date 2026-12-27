@@ -24,6 +24,16 @@ def _format_output(arr: np.ndarray, scalar: bool) -> float | np.ndarray:
     return float(arr) if scalar else arr
 
 
+def _validate_omega_m0(omega_m0: float, omega_r0: float) -> float:
+    val = float(omega_m0)
+    upper = 1.0 - float(omega_r0)
+    if not math.isfinite(val) or val < 0.0 or val > upper:
+        raise ValueError(
+            f"omega_m0 must satisfy 0 <= omega_m0 <= 1 - omega_r0 ({upper:.12g}), got {val}."
+        )
+    return val
+
+
 def g_ihd(delta: float | np.ndarray) -> float | np.ndarray:
     """Compute g(Delta) = arctanh(Delta) + Delta."""
     scalar = np.ndim(delta) == 0
@@ -141,7 +151,7 @@ class IHDModel:
             self.Delta_0 = math.sqrt(self.alpha_I / (1.0 + self.alpha_I))
             self.F_I0 = float(F_ihd(self.Delta_0, self.L))
             self.Omega_I0 = self.alpha_I * self.F_I0
-            self.omega_m0 = 1.0 - self.omega_r0 - self.Omega_I0
+            self.omega_m0 = _validate_omega_m0(1.0 - self.omega_r0 - self.Omega_I0, self.omega_r0)
             self.c = c_from_alpha_h0(self.alpha_I, self.H0, self.L)
         elif c is not None:
             self.c = float(c)
@@ -151,10 +161,10 @@ class IHDModel:
             self.Delta_0 = math.sqrt(self.alpha_I / (1.0 + self.alpha_I))
             self.F_I0 = float(F_ihd(self.Delta_0, self.L))
             self.Omega_I0 = self.alpha_I * self.F_I0
-            self.omega_m0 = 1.0 - self.omega_r0 - self.Omega_I0
+            self.omega_m0 = _validate_omega_m0(1.0 - self.omega_r0 - self.Omega_I0, self.omega_r0)
         else:
             assert omega_m0 is not None
-            self.omega_m0 = float(omega_m0)
+            self.omega_m0 = _validate_omega_m0(omega_m0, self.omega_r0)
             self.alpha_I = alpha_from_omega_m(self.omega_m0, self.L, self.omega_r0)
             self.Delta_0 = math.sqrt(self.alpha_I / (1.0 + self.alpha_I))
             self.F_I0 = float(F_ihd(self.Delta_0, self.L))
@@ -238,16 +248,19 @@ class IHDModel:
         f_val = np.asarray(F_ihd(delta, self.L), dtype=float)
         return _format_output(self.alpha_I * f_val / e2, scalar)
 
-    def eps_H(self, z: float | np.ndarray) -> float | np.ndarray:
-        """Slow-roll / deceleration parameter epsilon_H(z) = -d(ln H)/d(ln a)."""
-        scalar = np.ndim(z) == 0
-        z_arr = np.asarray(z, dtype=float)
+    def _e2_and_eps(self, z_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         e2 = self._solve_E2_array(z_arr)
         d = np.sqrt(self.alpha_I / (self.alpha_I + e2))
         zp1 = 1.0 + z_arr
         num = 3.0 * self.omega_m0 * zp1**3 + 4.0 * self.omega_r0 * zp1**4
         denom = 2.0 * e2 * (1.0 - self.alpha_I * d * (2.0 - d * d) / (2.0 * self.L * e2))
-        return _format_output(num / denom, scalar)
+        return e2, d, num / denom
+
+    def eps_H(self, z: float | np.ndarray) -> float | np.ndarray:
+        """Slow-roll / deceleration parameter epsilon_H(z) = -d(ln H)/d(ln a)."""
+        scalar = np.ndim(z) == 0
+        _, _, eps = self._e2_and_eps(np.asarray(z, dtype=float))
+        return _format_output(eps, scalar)
 
     def q(self, z: float | np.ndarray) -> float | np.ndarray:
         """Deceleration parameter q(z) = epsilon_H(z) - 1."""
@@ -257,13 +270,7 @@ class IHDModel:
     def w_I(self, z: float | np.ndarray) -> float | np.ndarray:
         """Effective equation-of-state parameter w_I(z) of the information sector."""
         scalar = np.ndim(z) == 0
-        z_arr = np.asarray(z, dtype=float)
-        e2 = self._solve_E2_array(z_arr)
-        d = np.sqrt(self.alpha_I / (self.alpha_I + e2))
-        zp1 = 1.0 + z_arr
-        eps = (3.0 * self.omega_m0 * zp1**3 + 4.0 * self.omega_r0 * zp1**4) / (
-            2.0 * e2 * (1.0 - self.alpha_I * d * (2.0 - d * d) / (2.0 * self.L * e2))
-        )
+        _, d, eps = self._e2_and_eps(np.asarray(z, dtype=float))
         f_val = 1.0 - (np.arctanh(d) + d) / self.L
         return _format_output(-1.0 + d * (2.0 - d * d) * eps / (3.0 * self.L * f_val), scalar)
 
@@ -360,7 +367,7 @@ class LCDMModel:
         if omega_r0 < 0.0:
             raise ValueError("omega_r0 must be non-negative.")
         self.branch = Branch(branch)
-        self.omega_m0 = float(omega_m0)
+        self.omega_m0 = _validate_omega_m0(omega_m0, omega_r0)
         self.H0 = float(H0)
         self.omega_r0 = float(omega_r0)
         self.omega_de0 = 1.0 - self.omega_m0 - self.omega_r0
@@ -433,7 +440,7 @@ class W0WAModel:
         if omega_r0 < 0.0:
             raise ValueError("omega_r0 must be non-negative.")
         self.branch = Branch(branch)
-        self.omega_m0 = float(omega_m0)
+        self.omega_m0 = _validate_omega_m0(omega_m0, omega_r0)
         self.H0 = float(H0)
         self.w0 = float(w0)
         self.wa = float(wa)
@@ -526,6 +533,40 @@ def build_model(
     """Construct a cosmological background model from the canonical branch taxonomy."""
     b = Branch(branch)
     preset = BRANCH_PRESETS[b]
+
+    fixed_branches = (Branch.FROZEN, Branch.THEORY_PLANCK, Branch.THEORY_REGISTERED)
+    if b in fixed_branches:
+        overrides = [
+            name
+            for name, val in (
+                ("H0", H0),
+                ("omega_m0", omega_m0),
+                ("alpha_I", alpha_I),
+                ("c", c),
+            )
+            if val is not None
+        ]
+        if overrides:
+            raise ValueError(
+                f"Branch '{b.value}' has fixed background parameters and rejects overrides "
+                f"{overrides}; use Branch.FREE to vary background parameters."
+            )
+    elif b is Branch.THEORY_CLOSURE:
+        overrides = [
+            name
+            for name, val in (
+                ("omega_m0", omega_m0),
+                ("alpha_I", alpha_I),
+                ("c", c),
+            )
+            if val is not None
+        ]
+        if overrides:
+            raise ValueError(
+                f"Branch '{b.value}' fixes c = pi^2/4 and only accepts H0 overrides; "
+                f"rejected {overrides}. Use Branch.FREE to vary other background parameters."
+            )
+
     h0_val = preset.H0 if H0 is None else float(H0)
     assert h0_val is not None
 
