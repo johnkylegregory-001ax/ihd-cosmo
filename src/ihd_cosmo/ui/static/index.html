@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ihd-cosmo — Offline Cosmology Workbench</title>
+  <link rel="stylesheet" href="__IHD_COSMO_BASE__/static/style.css">
+  <script>window.IHD_COSMO_BASE = __IHD_COSMO_BASE_JSON__;</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="28" height="28">
+          <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+          <circle cx="18" cy="18" r="9" fill="none" stroke="var(--accent-primary)" stroke-width="2.2"/>
+          <circle cx="18" cy="18" r="3" fill="var(--accent-secondary)"/>
+          <line x1="18" y1="2" x2="18" y2="7" stroke="var(--accent-primary)" stroke-width="1.8"/>
+          <line x1="18" y1="29" x2="18" y2="34" stroke="var(--accent-primary)" stroke-width="1.8"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">ihd-cosmo</div>
+        <div class="brand-sub">Information Horizon Dynamics · Rev 16.1/16.3 · Offline Workbench</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div id="health-pill" class="pill pill-muted">Connecting...</div>
+
+      <label class="control-inline" for="global-branch">
+        <span>Branch</span>
+        <select id="global-branch" aria-label="Active cosmological branch">
+          <option value="theory-planck">theory-planck (IHD-CAL-021)</option>
+          <option value="frozen">frozen (D17.3A-6)</option>
+          <option value="theory-registered">theory-registered (IHD-CAL-018)</option>
+          <option value="theory-closure">theory-closure (IHD-CAL-031)</option>
+          <option value="free">free (1D/3D fit)</option>
+          <option value="lcdm">lcdm (Flat LCDM)</option>
+          <option value="w0wa">w0wa (CPL)</option>
+        </select>
+      </label>
+
+      <button id="theme-toggle" type="button" class="btn btn-ghost" title="Toggle Observatory Dark / Journal Light theme">
+        <span id="theme-icon" aria-hidden="true">&#9789;</span>
+        <span id="theme-label">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Workbench sections">
+    <button type="button" class="tab active" data-tab="equations" role="tab" aria-selected="true">1. Equations</button>
+    <button type="button" class="tab" data-tab="data" role="tab" aria-selected="false">2. Load Data</button>
+    <button type="button" class="tab" data-tab="fit" role="tab" aria-selected="false">3. Fit &amp; Correlations</button>
+    <button type="button" class="tab" data-tab="verify" role="tab" aria-selected="false">4. Verify</button>
+    <button type="button" class="tab" data-tab="export" role="tab" aria-selected="false">5. Export</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: EQUATIONS -->
+    <section id="panel-equations" class="panel active" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Equation Explorer &amp; Redshift Trace</h2>
+            <p class="muted">Inspect canonical LaTeX, symbols, provenance IDs, open gates, and exact numerical values at redshift z.</p>
+          </div>
+          <div class="inline-actions">
+            <label class="control-stack">
+              <span>Target</span>
+              <select id="explain-target">
+                <option value="E_z">E_z</option>
+              </select>
+            </label>
+            <label class="control-stack">
+              <span>Redshift z</span>
+              <input id="explain-z" type="number" min="0" step="0.01" value="0.51" placeholder="optional">
+            </label>
+            <label class="check-inline">
+              <input id="explain-legacy" type="checkbox">
+              <span>Legacy Audit (L_old)</span>
+            </label>
+            <button id="explain-refresh" type="button" class="btn btn-primary">Evaluate</button>
+          </div>
+        </div>
+
+        <div class="quick-z">
+          <span class="muted">Quick z:</span>
+          <button type="button" class="chip" data-z="0">0.00</button>
+          <button type="button" class="chip" data-z="0.15">0.15</button>
+          <button type="button" class="chip" data-z="0.51">0.51</button>
+          <button type="button" class="chip" data-z="1.0">1.00</button>
+          <button type="button" class="chip" data-z="2.33">2.33</button>
+          <button type="button" class="chip" data-z="1089.9">1089.9</button>
+        </div>
+
+        <div id="explain-error" class="alert alert-error hidden"></div>
+        <div id="explain-audit" class="alert alert-audit hidden"></div>
+
+        <div id="explain-content">
+          <div class="meta-row">
+            <h3 id="explain-title">Loading equation...</h3>
+            <div id="explain-badges" class="badges"></div>
+          </div>
+
+          <div class="latex-box">
+            <div class="latex-header">
+              <span class="muted">LaTeX Equation</span>
+              <button id="copy-latex" type="button" class="btn btn-small btn-ghost">Copy LaTeX</button>
+            </div>
+            <pre id="explain-latex"></pre>
+          </div>
+
+          <p id="explain-meaning" class="lead"></p>
+
+          <div class="grid-2">
+            <div>
+              <h3>Symbols</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Symbol</th><th>Meaning</th><th>Units</th><th>Branch Role</th></tr>
+                  </thead>
+                  <tbody id="explain-symbols"></tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3>Numerical Trace</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Quantity</th><th>Value</th></tr>
+                  </thead>
+                  <tbody id="explain-trace"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2 gap-top">
+            <div class="subcard">
+              <h3>Open Gates</h3>
+              <ul id="explain-gates" class="clean-list"></ul>
+            </div>
+            <div class="subcard">
+              <h3>Retirement Notices</h3>
+              <ul id="explain-retire" class="clean-list"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LOAD DATA -->
+    <section id="panel-data" class="panel" role="tabpanel">
+      <div class="card active-source-bar">
+        <div>
+          <span class="muted">Active Dataset:</span>
+          <strong id="active-dataset-label">desi_dr2_bao (builtin)</strong>
+          <span id="active-dataset-meta" class="muted"></span>
+        </div>
+        <button id="goto-fit-btn" type="button" class="btn btn-primary btn-small">Proceed to Fit &amp; Correlations &rarr;</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Bundled Public Datasets</h2>
+              <p class="muted">Select a verified public fixture with SHA-256 manifest provenance.</p>
+            </div>
+          </div>
+          <div id="builtins-list" class="dataset-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Upload Local Dataset</h2>
+              <p class="muted">CSV, TSV, TXT (DESI BAO or grid), JSON grid, or binary FITS (max 16 MB, parsed in memory).</p>
+            </div>
+          </div>
+
+          <div id="dropzone" class="dropzone" tabindex="0">
+            <div class="dropzone-title">Drop dataset file here or click to browse</div>
+            <div id="upload-file-label" class="muted">No file selected</div>
+            <input id="upload-file" type="file" accept=".csv,.tsv,.tab,.txt,.dat,.json,.fits,.fit,.fts" class="hidden">
+          </div>
+
+          <div class="form-grid">
+            <label class="control-stack">
+              <span>Display Name (optional)</span>
+              <input id="upload-name" type="text" placeholder="e.g. Pantheon+ Subset">
+            </label>
+            <label class="control-stack">
+              <span>Observable Hint</span>
+              <select id="upload-observable">
+                <option value="">auto-detect</option>
+                <option value="H_z">H_z</option>
+                <option value="DM_over_rd">DM_over_rd</option>
+                <option value="DH_over_rd">DH_over_rd</option>
+                <option value="DV_over_rd">DV_over_rd</option>
+                <option value="mu">mu</option>
+                <option value="D_L">D_L</option>
+                <option value="fsigma8">fsigma8</option>
+                <option value="S8">S8</option>
+                <option value="floor_ratio">floor_ratio</option>
+              </select>
+            </label>
+            <label class="control-stack">
+              <span>Format Kind</span>
+              <select id="upload-kind">
+                <option value="auto">auto</option>
+                <option value="table">table (CSV/TSV/FITS)</option>
+                <option value="desi_bao">desi_bao (mean + cov)</option>
+                <option value="grid">grid (1D/2D/3D chi2)</option>
+              </select>
+            </label>
+            <label class="control-stack">
+              <span>FITS HDU</span>
+              <input id="upload-hdu" type="number" min="0" value="1">
+            </label>
+          </div>
+
+          <div class="subcard gap-top">
+            <h3>Optional Column Mapper</h3>
+            <p class="muted small">Leave blank to auto-detect headers, or choose columns after selecting a CSV/TSV.</p>
+            <div class="form-grid">
+              <label class="control-stack">
+                <span>z column</span>
+                <input id="map-z" type="text" list="detected-cols" placeholder="auto">
+              </label>
+              <label class="control-stack">
+                <span>value column</span>
+                <input id="map-value" type="text" list="detected-cols" placeholder="auto">
+              </label>
+              <label class="control-stack">
+                <span>sigma column</span>
+                <input id="map-sigma" type="text" list="detected-cols" placeholder="auto">
+              </label>
+              <label class="control-stack">
+                <span>observable column</span>
+                <input id="map-observable" type="text" list="detected-cols" placeholder="auto">
+              </label>
+            </div>
+            <datalist id="detected-cols"></datalist>
+          </div>
+
+          <div class="subcard gap-top">
+            <div class="row-between">
+              <h3>Optional Covariance Matrix</h3>
+              <label class="btn btn-small btn-ghost">
+                Load File
+                <input id="upload-cov-file" type="file" accept=".txt,.dat,.cov,.csv" class="hidden">
+              </label>
+            </div>
+            <textarea id="upload-cov-text" rows="3" placeholder="Paste full N x N covariance matrix text (whitespace-separated), or leave blank to use sigma column."></textarea>
+          </div>
+
+          <div id="upload-error" class="alert alert-error hidden"></div>
+          <div id="upload-success" class="alert alert-ok hidden"></div>
+
+          <div class="actions-end gap-top">
+            <button id="upload-submit" type="button" class="btn btn-primary">Parse &amp; Load Dataset</button>
+          </div>
+
+          <div id="uploads-history-wrap" class="gap-top hidden">
+            <h3>Session Uploads</h3>
+            <div id="uploads-list" class="dataset-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: FIT & CORRELATIONS -->
+    <section id="panel-fit" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Covariance-Exact Likelihood Fit</h2>
+            <p class="muted">Active dataset: <strong id="fit-dataset-name">desi_dr2_bao</strong> · Branch synced with header selector.</p>
+          </div>
+          <button id="run-fit-btn" type="button" class="btn btn-primary">Run Fit</button>
+        </div>
+
+        <div class="form-grid">
+          <label class="control-stack">
+            <span>Scale Anchor</span>
+            <select id="fit-anchor">
+              <option value="none">none (unanchored)</option>
+              <option value="bbn">bbn (omega_b = 0.02233 +/- 0.00036)</option>
+              <option value="cmb">cmb (Planck 2018 compressed)</option>
+              <option value="cc">cc (requires H_Z data)</option>
+            </select>
+          </label>
+          <label class="control-stack">
+            <span>Backend</span>
+            <select id="fit-backend">
+              <option value="pure-python">pure-python</option>
+              <option value="camb-background">camb-background</option>
+            </select>
+          </label>
+          <label class="control-stack">
+            <span>fixed H0 [km/s/Mpc]</span>
+            <input id="fit-fixed-h0" type="number" step="0.01" placeholder="optional">
+          </label>
+          <label class="control-stack">
+            <span>fixed r_d [Mpc]</span>
+            <input id="fit-fixed-rd" type="number" step="0.01" placeholder="optional">
+          </label>
+          <label class="control-stack">
+            <span>fixed omega_b</span>
+            <input id="fit-fixed-wb" type="number" step="0.0001" placeholder="optional">
+          </label>
+          <label class="control-stack">
+            <span>fixed sigma8_0</span>
+            <input id="fit-fixed-s8" type="number" step="0.001" placeholder="optional">
+          </label>
+        </div>
+
+        <div class="options-row">
+          <div class="compare-group">
+            <span class="muted">Compare:</span>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="lcdm" checked><span>lcdm</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="w0wa"><span>w0wa</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="frozen"><span>frozen</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="theory-planck"><span>theory-planck</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="theory-registered"><span>theory-registered</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="theory-closure"><span>theory-closure</span></label>
+            <label class="check-inline"><input type="checkbox" class="cmp-cb" value="free"><span>free</span></label>
+          </div>
+          <div class="toggles-group">
+            <label class="check-inline"><input id="fit-profile" type="checkbox" checked><span>Profile nuisances</span></label>
+            <label class="check-inline"><input id="fit-legacy" type="checkbox"><span>Legacy audit (L_old)</span></label>
+          </div>
+        </div>
+
+        <div id="fit-error" class="alert alert-error hidden"></div>
+        <div id="fit-warnings" class="alert alert-warn hidden"></div>
+
+        <div id="fit-results" class="hidden">
+          <div class="kpi-grid">
+            <div class="kpi"><span class="kpi-label">chi2</span><span id="kpi-chi2" class="kpi-val">-</span></div>
+            <div class="kpi"><span class="kpi-label">dof</span><span id="kpi-dof" class="kpi-val">-</span></div>
+            <div class="kpi"><span class="kpi-label">p-value</span><span id="kpi-pval" class="kpi-val">-</span></div>
+            <div class="kpi"><span class="kpi-label">AIC</span><span id="kpi-aic" class="kpi-val">-</span></div>
+            <div class="kpi"><span class="kpi-label">BIC</span><span id="kpi-bic" class="kpi-val">-</span></div>
+            <div class="kpi"><span class="kpi-label">Delta chi2 vs LCDM</span><span id="kpi-dchi2" class="kpi-val">-</span></div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <h3>Parameters &amp; Intervals</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Parameter</th><th>Value</th><th>1-sigma</th><th>2-sigma</th></tr>
+                  </thead>
+                  <tbody id="fit-params-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3>Branch Comparison &amp; Per-Probe chi2</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Branch</th><th>chi2</th><th>dof</th><th>AIC</th><th>BIC</th><th>Delta chi2</th></tr>
+                  </thead>
+                  <tbody id="fit-compare-body"></tbody>
+                </table>
+              </div>
+              <div id="fit-nuisances-box" class="muted small gap-top-sm"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Server-Rendered Publication Figure</h2>
+            <p class="muted">Pixel-identical matplotlib rendering matching exported PNG/SVG figures and the active Dark/Light theme.</p>
+          </div>
+          <div class="inline-actions">
+            <select id="plot-format" aria-label="Plot preview format">
+              <option value="png">PNG</option>
+              <option value="svg">SVG</option>
+            </select>
+            <button id="render-plot-btn" type="button" class="btn btn-primary">Render Plot</button>
+            <button id="download-active-plot" type="button" class="btn btn-ghost hidden">Download</button>
+          </div>
+        </div>
+
+        <div class="plot-tabs" id="plot-kind-tabs">
+          <button type="button" class="chip active" data-kind="residuals">residuals</button>
+          <button type="button" class="chip" data-kind="pulls">pulls</button>
+          <button type="button" class="chip" data-kind="corr">corr</button>
+          <button type="button" class="chip" data-kind="contours">contours</button>
+          <button type="button" class="chip" data-kind="floor">floor</button>
+        </div>
+
+        <div id="plot-error" class="alert alert-error hidden"></div>
+        <div id="plot-stage" class="plot-stage">
+          <div class="muted">Run a fit or click <strong>Render Plot</strong> to display the server-rendered figure.</div>
+        </div>
+        <div id="plot-provenance" class="muted small mono gap-top-sm"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: VERIFY -->
+    <section id="panel-verify" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Two-Tier Benchmark Verification</h2>
+            <p class="muted">Execute bundled IHD calibration checks and inspect SHA-256 input provenance.</p>
+          </div>
+          <div class="inline-actions">
+            <select id="verify-suite" aria-label="Verification suite">
+              <option value="core">core (pure-python)</option>
+              <option value="full">full (core + optional CAMB)</option>
+            </select>
+            <button id="run-verify-btn" type="button" class="btn btn-primary">Run Verification</button>
+          </div>
+        </div>
+
+        <div id="verify-error" class="alert alert-error hidden"></div>
+        <div id="verify-summary" class="kpi-grid hidden">
+          <div class="kpi"><span class="kpi-label">Overall</span><span id="ver-overall" class="kpi-val">-</span></div>
+          <div class="kpi"><span class="kpi-label">Passed</span><span id="ver-passed" class="kpi-val">-</span></div>
+          <div class="kpi"><span class="kpi-label">Failed</span><span id="ver-failed" class="kpi-val">-</span></div>
+          <div class="kpi"><span class="kpi-label">Skipped</span><span id="ver-skipped" class="kpi-val">-</span></div>
+        </div>
+
+        <div class="table-wrap hidden" id="verify-table-wrap">
+          <table>
+            <thead>
+              <tr><th>Check ID</th><th>Benchmark</th><th>Status</th><th>Backend</th><th>Notes</th></tr>
+            </thead>
+            <tbody id="verify-body"></tbody>
+          </table>
+        </div>
+
+        <div id="verify-prov" class="grid-2 gap-top hidden">
+          <div class="subcard">
+            <h3>Environment</h3>
+            <pre id="verify-env" class="mono small"></pre>
+          </div>
+          <div class="subcard">
+            <h3>Input SHA-256</h3>
+            <pre id="verify-sha" class="mono small"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: EXPORT -->
+    <section id="panel-export" class="panel" role="tabpanel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Standalone Reproduction Script</h2>
+              <p class="muted">Generate a clean self-contained Python script mirroring the active dataset, branch, anchor, and comparators.</p>
+            </div>
+            <div class="inline-actions">
+              <button id="gen-script-btn" type="button" class="btn btn-primary">Generate .py</button>
+              <button id="copy-script-btn" type="button" class="btn btn-ghost hidden">Copy</button>
+              <button id="download-script-btn" type="button" class="btn btn-ghost hidden">Download .py</button>
+            </div>
+          </div>
+
+          <div id="export-spec-summary" class="subcard muted small mono"></div>
+          <div id="export-error" class="alert alert-error hidden"></div>
+          <pre id="export-script-code" class="code-box mono small">Click "Generate .py" to produce the reproduction script.</pre>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Export Figures &amp; Fit JSON</h2>
+              <p class="muted">Download server-rendered figures in the current theme (<strong id="export-theme-label">Dark</strong>) or save the latest fit result.</p>
+            </div>
+            <button id="download-fit-json" type="button" class="btn btn-ghost btn-small">Download Fit JSON</button>
+          </div>
+
+          <div class="export-grid">
+            <div class="export-item">
+              <div><strong>residuals</strong><div class="muted small">Observables &amp; residual panel</div></div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="residuals" data-fmt="png">PNG</button>
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="residuals" data-fmt="svg">SVG</button>
+              </div>
+            </div>
+            <div class="export-item">
+              <div><strong>pulls</strong><div class="muted small">Marginal &amp; Cholesky-whitened pulls</div></div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="pulls" data-fmt="png">PNG</button>
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="pulls" data-fmt="svg">SVG</button>
+              </div>
+            </div>
+            <div class="export-item">
+              <div><strong>corr</strong><div class="muted small">Dimensionless correlation matrix R_ij</div></div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="corr" data-fmt="png">PNG</button>
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="corr" data-fmt="svg">SVG</button>
+              </div>
+            </div>
+            <div class="export-item">
+              <div><strong>contours</strong><div class="muted small">2D profile likelihood contours</div></div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="contours" data-fmt="png">PNG</button>
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="contours" data-fmt="svg">SVG</button>
+              </div>
+            </div>
+            <div class="export-item">
+              <div><strong>floor</strong><div class="muted small">Delta(z), Omega_I, and floor ratio band</div></div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="floor" data-fmt="png">PNG</button>
+                <button type="button" class="btn btn-small btn-ghost dl-fig-btn" data-kind="floor" data-fmt="svg">SVG</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="export-fig-error" class="alert alert-error hidden gap-top"></div>
+          <div id="export-fig-status" class="alert alert-ok hidden gap-top"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="__IHD_COSMO_BASE__/static/app.js"></script>
+</body>
+</html>
