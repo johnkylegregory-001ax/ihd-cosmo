@@ -477,14 +477,14 @@ def _cmd_export_camb(args: argparse.Namespace) -> int:
 
 
 def _cmd_export_cobaya(args: argparse.Namespace) -> int:
-    if args.builtin is not None and args.cov is not None:
+    if args.data is None and args.cov is not None:
         raise ValueError("--cov can only be used with --data, not --builtin.")
     if args.data is not None:
         dataset_name = Path(args.data).stem
         data_path_str: str | None = str(Path(args.data).resolve())
         cov_path_str: str | None = str(Path(args.cov).resolve()) if args.cov is not None else None
     else:
-        dataset_name = str(args.builtin)
+        dataset_name = str(args.builtin) if args.builtin is not None else "desi_dr2_bao"
         data_path_str = None
         cov_path_str = None
 
@@ -604,7 +604,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cobaya = sub.add_parser("export-cobaya", help="Generate starter Cobaya YAML and IHDTheory wrapper.")
     p_cobaya.add_argument("--branch", choices=_BRANCH_CHOICES, required=True)
     cobaya_src = p_cobaya.add_mutually_exclusive_group()
-    cobaya_src.add_argument("--builtin", default="desi_dr2_bao", help="Bundled dataset name (default: desi_dr2_bao).")
+    cobaya_src.add_argument("--builtin", default=None, help="Bundled dataset name (default: desi_dr2_bao).")
     cobaya_src.add_argument("--data", default=None, help="Optional external dataset path.")
     p_cobaya.add_argument("--cov", default=None, help="Optional covariance path when --data is set.")
     p_cobaya.add_argument("--anchor", choices=_ANCHOR_CHOICES, default="none")

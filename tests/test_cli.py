@@ -172,6 +172,70 @@ def test_cli_export_cobaya(tmp_path, capsys):
     assert (cobaya_dir / "ihd_theory.py").exists()
     assert Path(out["yaml"]).name == "ihd_cobaya.yaml"
 
+    # External --data with --cov should succeed cleanly
+    mean_file = tmp_path / "bao_mean.txt"
+    cov_file = tmp_path / "bao_cov.txt"
+    mean_file.write_text("0.51 13.62 DM_over_rd\n", encoding="utf-8")
+    cov_file.write_text("0.04\n", encoding="utf-8")
+    cobaya_data_dir = tmp_path / "cobaya_data_out"
+    assert (
+        main(
+            [
+                "export-cobaya",
+                "--branch",
+                "free",
+                "--data",
+                str(mean_file),
+                "--cov",
+                str(cov_file),
+                "--out",
+                str(cobaya_data_dir),
+            ]
+        )
+        == 0
+    )
+    data_out = json.loads(capsys.readouterr().out)
+    assert data_out["dataset_name"] == "bao_mean"
+    yaml_text = (cobaya_data_dir / "ihd_cobaya.yaml").read_text(encoding="utf-8")
+    assert str(mean_file.resolve()) in yaml_text
+    assert str(cov_file.resolve()) in yaml_text
+
+    # --builtin (or omitted --data) with --cov must fail cleanly
+    assert (
+        main(
+            [
+                "export-cobaya",
+                "--branch",
+                "theory-planck",
+                "--builtin",
+                "desi_dr2_bao",
+                "--cov",
+                str(cov_file),
+                "--out",
+                str(tmp_path / "cobaya_bad"),
+            ]
+        )
+        == 2
+    )
+    assert "--cov" in capsys.readouterr().err
+
+    # Omitting both --builtin and --data defaults to desi_dr2_bao
+    cobaya_def_dir = tmp_path / "cobaya_default"
+    assert (
+        main(
+            [
+                "export-cobaya",
+                "--branch",
+                "theory-planck",
+                "--out",
+                str(cobaya_def_dir),
+            ]
+        )
+        == 0
+    )
+    def_out = json.loads(capsys.readouterr().out)
+    assert def_out["dataset_name"] == "desi_dr2_bao"
+
 
 def test_cli_external_csv_fit_and_plot_run(tmp_path, capsys):
     csv_path = tmp_path / "external_hz.csv"
