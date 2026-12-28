@@ -106,18 +106,28 @@ def _dataset_sha256(dataset: DatasetLike) -> str | dict[str, str | None] | None:
 
 
 def _has_scale_anchor(spec: MatchSpec, dataset: DatasetLike) -> bool:
-    if spec.anchor in {"bbn", "cmb", "cc"}:
+    if spec.anchor in {"bbn", "cmb"}:
         return True
+    if spec.anchor == "cc":
+        return Observable.H_Z in _dataset_observables(dataset)
     if spec.fixed_H0 is not None or spec.fixed_r_d is not None:
         return True
     return bool(_dataset_observables(dataset) & _SCALE_ANCHOR_OBSERVABLES)
 
 
 def _require_scale_anchor(spec: MatchSpec, dataset: DatasetLike, requested: str) -> None:
+    if spec.anchor == "cc" and Observable.H_Z not in _dataset_observables(dataset):
+        raise ScaleAnchorError(
+            f"anchor='cc' on dataset '{spec.dataset_name}' requires cosmic chronometer "
+            "H_Z observations in the dataset, which are absent. Cannot constrain or "
+            f"contour '{requested}'. Use a dataset containing H_Z or switch to a valid "
+            "scale anchor: anchor='bbn' (omega_b = 0.02233 ± 0.00036), anchor='cmb', "
+            "or fixed_r_d / fixed_H0."
+        )
     if not _has_scale_anchor(spec, dataset):
         raise ScaleAnchorError(
             f"Cannot constrain or contour '{requested}' on dataset "
-            f"'{spec.dataset_name}' with anchor='none': unanchored BAO/SNe leave "
+            f"'{spec.dataset_name}' with anchor='{spec.anchor}': unanchored BAO/SNe leave "
             "H0 degenerate with r_d or M_B, so the floor scale c = eps_I / (L^2 u_gamma) "
             "cannot be determined. Provide a valid scale anchor: anchor='bbn' "
             "(omega_b = 0.02233 ± 0.00036), anchor='cmb', cosmic chronometers (H_Z), "
@@ -127,6 +137,12 @@ def _require_scale_anchor(spec: MatchSpec, dataset: DatasetLike, requested: str)
 
 def _augment_dataset_for_anchor(spec: MatchSpec, dataset: DatasetLike) -> tuple[DatasetLike, list[str]]:
     notes: list[str] = []
+    if spec.anchor == "cc" and Observable.H_Z not in _dataset_observables(dataset):
+        raise ScaleAnchorError(
+            f"anchor='cc' on dataset '{spec.dataset_name}' requires cosmic chronometer "
+            "H_Z observations in the dataset, which are absent. Provide a dataset with "
+            "H_Z observations or use anchor='bbn', anchor='cmb', or fixed_r_d / fixed_H0."
+        )
     if spec.anchor == "cmb" and not (_dataset_observables(dataset) & _CMB_PRIOR_OBSERVABLES):
         cmb_ds = load_builtin("cmb_planck_2018")
         assert isinstance(cmb_ds, GaussianDataset)
@@ -1290,14 +1306,17 @@ def fit_dataset(spec: MatchSpec, dataset: DatasetLike) -> FitResult:
 
     preset = BRANCH_PRESETS[spec.branch]
     is_ihd = spec.branch not in (Branch.LCDM, Branch.W0WA)
+    any_ihd_evaluated = is_ihd or any(
+        comp.branch not in (Branch.LCDM, Branch.W0WA) for comp in comparisons.values()
+    )
     band_const: float | None = (L_OLD if spec.legacy_audit else L_HBAR) if is_ihd else None
-    audit_stamp = AUDIT_STAMP_LEGACY if (spec.legacy_audit and is_ihd) else None
+    audit_stamp = AUDIT_STAMP_LEGACY if (spec.legacy_audit and any_ihd_evaluated) else None
 
     provenance: dict[str, Any] = {
         "branch": spec.branch.value,
         "backend": spec.backend,
         "band_constant": band_const,
-        "L_is_legacy": bool(spec.legacy_audit and is_ihd),
+        "L_is_legacy": bool(spec.legacy_audit and any_ihd_evaluated),
         "audit_stamp": audit_stamp,
         "evidence_class": preset.evidence_class,
         "maturity": preset.maturity,
@@ -1352,6 +1371,17 @@ def profile_contour_2d(
     if param_x == param_y:
         raise ValueError("param_x and param_y must be distinct.")
 
+    if spec.branch in _FIXED_BRANCHES:
+        raise ValueError(
+            f"Branch '{spec.branch.value}' has 0 free background parameters and does not "
+            "support 2D parameter contours; use Branch.FREE or Branch.W0WA."
+        )
+    if spec.branch is Branch.THEORY_CLOSURE:
+        raise ValueError(
+            "Branch 'theory-closure' has only 1 free background parameter (H0 with fixed "
+            "c = pi^2/4) and does not support 2D parameter contours; use Branch.FREE."
+        )
+
     pair = {param_x, param_y}
     is_ihd = spec.branch not in (Branch.LCDM, Branch.W0WA)
 
@@ -1361,10 +1391,6 @@ def profile_contour_2d(
                 f"Parameter 'c' is IHD-only and undefined for branch '{spec.branch.value}'."
             )
         _require_scale_anchor(spec, dataset, "c")
-        if spec.branch is not Branch.FREE:
-            raise ValueError(
-                f"Branch '{spec.branch.value}' fixes c; use Branch.FREE to contour c."
-            )
 
     if "H0" in pair and spec.branch in (Branch.FREE, Branch.LCDM, Branch.W0WA):
         _require_scale_anchor(spec, dataset, "H0")
@@ -1393,8 +1419,10 @@ def profile_contour_2d(
     primary = fit_res.primary
     bbn_active = spec.anchor == "bbn"
     band_L = L_OLD if spec.legacy_audit else L_HBAR
+    anchored = _has_scale_anchor(spec, eff_dataset)
+    obs_eff = _dataset_observables(eff_dataset)
     compute_rd = spec.fixed_r_d is None and (
-        bbn_active or bool(_dataset_observables(eff_dataset) & _CMB_PRIOR_OBSERVABLES)
+        bbn_active or bool(obs_eff & _CMB_PRIOR_OBSERVABLES)
     )
 
     def _profile_wb_for_model(model: BackgroundModel) -> float:
@@ -1434,6 +1462,109 @@ def profile_contour_2d(
         )
         return float(opt.fun) if math.isfinite(opt.fun) and opt.fun < 1.0e11 else float("nan")
 
+    def _profile_w0wa_point(fixed: dict[str, float]) -> float:
+        """Profile all remaining free W0WA background/nuisance parameters at fixed (param_x, param_y)."""
+        all_specs: list[tuple[str, float, float, float, float]] = [
+            ("omega_m0", float(primary.params["omega_m0"] or 0.3), 0.05, 0.7, 0.05),
+            ("H0", float(primary.params["H0"] or 68.0), 55.0, 85.0, 2.0),
+            ("w0", float(primary.params.get("w0") if primary.params.get("w0") is not None else -1.0), -3.0, 1.0, 0.3),
+            ("wa", float(primary.params.get("wa") if primary.params.get("wa") is not None else 0.0), -5.0, 3.0, 1.0),
+        ]
+        use_wb_profile = (bbn_active or compute_rd) and (spec.fixed_omega_b is None)
+        wb_lo = max(0.015, BBN_OMEGA_B_MEAN - 5.0 * BBN_OMEGA_B_SIGMA) if bbn_active else 0.015
+        wb_hi = min(0.030, BBN_OMEGA_B_MEAN + 5.0 * BBN_OMEGA_B_SIGMA) if bbn_active else 0.030
+        if use_wb_profile:
+            wb_init = float(primary.params.get("omega_b") or BBN_OMEGA_B_MEAN)
+            all_specs.append(("omega_b", wb_init, wb_lo, wb_hi, 0.0005))
+
+        h0_fixed_val = spec.fixed_H0 if spec.fixed_H0 is not None else float(primary.params["H0"] or 68.0)
+        wb_fixed_val = (
+            spec.fixed_omega_b
+            if spec.fixed_omega_b is not None
+            else (float(primary.params.get("omega_b") or BBN_OMEGA_B_MEAN) if (bbn_active or compute_rd) else None)
+        )
+
+        free_specs: list[tuple[str, float, float, float, float]] = []
+        for pname, init, lo, hi, scale in all_specs:
+            if pname in fixed:
+                continue
+            if pname == "H0" and (not anchored or spec.fixed_H0 is not None):
+                continue
+            free_specs.append((pname, init, lo, hi, scale))
+
+        def eval_w0wa(full_vals: dict[str, float]) -> float:
+            om_v = full_vals["omega_m0"]
+            h0_v = full_vals.get("H0", h0_fixed_val)
+            w0_v = full_vals["w0"]
+            wa_v = full_vals["wa"]
+            wb_v = full_vals.get("omega_b", wb_fixed_val)
+            if not (0.05 <= om_v <= 0.7 and 55.0 <= h0_v <= 85.0 and -3.0 <= w0_v <= 1.0 and -5.0 <= wa_v <= 3.0):
+                return 1.0e12
+            if wb_v is not None:
+                h_v = h0_v / 100.0
+                if wb_v >= om_v * h_v * h_v - _OMEGA_NU_MINIMAL - 1.0e-5:
+                    return 1.0e12
+            try:
+                m_v = W0WAModel(
+                    omega_m0=om_v, H0=h0_v, w0=w0_v, wa=wa_v, omega_r0=spec.omega_r0
+                )
+                ev_v = _eval_model_with_spec(
+                    m_v,
+                    eff_dataset,
+                    spec,
+                    omega_b=wb_v,
+                    compute_rd_from_wb=bool(compute_rd and wb_v is not None),
+                )
+                bbn = ((wb_v - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if (bbn_active and wb_v is not None) else 0.0
+                val = float(ev_v.chi2 + bbn)
+                return val if math.isfinite(val) else 1.0e12
+            except ValueError:
+                return 1.0e12
+
+        if not free_specs:
+            val = eval_w0wa(dict(fixed))
+            return val if math.isfinite(val) and val < 1.0e11 else float("nan")
+
+        if len(free_specs) == 1:
+            pname, _init, lo, hi, _scale = free_specs[0]
+
+            def obj_1d(v: float) -> float:
+                cur = dict(fixed)
+                cur[pname] = float(v)
+                return eval_w0wa(cur)
+
+            opt = minimize_scalar(
+                obj_1d,
+                bounds=(lo, hi),
+                method="bounded",
+                options={"xatol": 1.0e-4, "maxiter": 60},
+            )
+            return float(opt.fun) if math.isfinite(opt.fun) and opt.fun < 1.0e11 else float("nan")
+
+        names = [s[0] for s in free_specs]
+        scales = np.array([s[4] for s in free_specs], dtype=float)
+        scaled_bounds = [(s[2] / s[4], s[3] / s[4]) for s in free_specs]
+        u0 = np.clip(
+            np.array([s[1] / s[4] for s in free_specs], dtype=float),
+            [b[0] + 1.0e-6 for b in scaled_bounds],
+            [b[1] - 1.0e-6 for b in scaled_bounds],
+        )
+
+        def obj_nd(u: np.ndarray) -> float:
+            cur = dict(fixed)
+            for nm, val in zip(names, u * scales):
+                cur[nm] = float(val)
+            return eval_w0wa(cur)
+
+        opt_nd = minimize(
+            obj_nd,
+            u0,
+            method="L-BFGS-B",
+            bounds=scaled_bounds,
+            options={"ftol": 1.0e-8, "gtol": 1.0e-5, "maxiter": 80},
+        )
+        return float(opt_nd.fun) if math.isfinite(opt_nd.fun) and opt_nd.fun < 1.0e11 else float("nan")
+
     def _grid_for_param(pname: str) -> np.ndarray:
         best_val = float(primary.params[pname])  # type: ignore[arg-type]
         iv = primary.intervals_1sigma.get(pname)
@@ -1472,6 +1603,8 @@ def profile_contour_2d(
                     chi2_grid[ix, iy] = _profile_wb_for_model(m)
                 except ValueError:
                     continue
+            elif spec.branch is Branch.W0WA:
+                chi2_grid[ix, iy] = _profile_w0wa_point(vals)
             elif pair == {"omega_m0", "H0"}:
                 om = vals["omega_m0"]
                 h0_val = vals["H0"]
@@ -1480,53 +1613,10 @@ def profile_contour_2d(
                         spec.branch,
                         omega_m0=om,
                         H0=h0_val,
-                        w0=float(primary.params.get("w0", -1.0) or -1.0),
-                        wa=float(primary.params.get("wa", 0.0) or 0.0),
                         omega_r0=spec.omega_r0,
                         legacy_audit=spec.legacy_audit,
                     )
                     chi2_grid[ix, iy] = _profile_wb_for_model(m)
-                except ValueError:
-                    continue
-            elif pair == {"w0", "wa"}:
-                w0, wa = vals["w0"], vals["wa"]
-                h0_base = float(primary.params["H0"] or 68.0)
-                om_base = float(primary.params["omega_m0"] or 0.3)
-                wb_base = float(primary.params.get("omega_b") or BBN_OMEGA_B_MEAN) if (compute_rd or bbn_active) else None
-
-                def om_w_obj(om_v: float) -> float:
-                    try:
-                        m_v = W0WAModel(omega_m0=om_v, H0=h0_base, w0=w0, wa=wa, omega_r0=spec.omega_r0)
-                        ev_v = _eval_model_with_spec(
-                            m_v,
-                            eff_dataset,
-                            spec,
-                            omega_b=wb_base,
-                            compute_rd_from_wb=bool(compute_rd or bbn_active),
-                        )
-                        bbn = ((wb_base - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if (bbn_active and wb_base is not None) else 0.0
-                        return float(ev_v.chi2 + bbn)
-                    except ValueError:
-                        return 1.0e12
-
-                lo_om = max(0.05, om_base - 0.15)
-                hi_om = min(0.7, om_base + 0.15)
-                opt = minimize_scalar(
-                    om_w_obj,
-                    bounds=(lo_om, hi_om),
-                    method="bounded",
-                    options={"xatol": 1.0e-4, "maxiter": 40},
-                )
-                if math.isfinite(opt.fun) and opt.fun < 1.0e11:
-                    chi2_grid[ix, iy] = float(opt.fun)
-            else:
-                om = vals["omega_m0"]
-                w0 = vals.get("w0", float(primary.params.get("w0") or -1.0))
-                wa = vals.get("wa", float(primary.params.get("wa") or 0.0))
-                h0_base = float(primary.params["H0"] or 68.0)
-                try:
-                    m_v = W0WAModel(omega_m0=om, H0=h0_base, w0=w0, wa=wa, omega_r0=spec.omega_r0)
-                    chi2_grid[ix, iy] = _profile_wb_for_model(m_v)
                 except ValueError:
                     continue
 

@@ -291,3 +291,84 @@ def test_floor_by_epoch_on_desi_bao():
     assert fe["bin_cov"].shape == (3, 3)
     assert np.all(np.isfinite(fe["rho_I_over_eps_I"]))
     assert np.all(np.isfinite(fe["errors"]))
+
+
+def test_anchor_cc_without_hz_raises_scale_anchor_error():
+    desi = load_builtin("desi_dr2_bao")
+    spec = MatchSpec(dataset_name="desi_dr2_bao", branch=Branch.FREE, anchor="cc")
+    with pytest.raises(ScaleAnchorError, match="H_Z"):
+        fit_dataset(spec, desi)
+    with pytest.raises(ScaleAnchorError, match="H_Z"):
+        profile_contour_2d(spec, desi, "omega_m0", "c")
+
+
+def test_w0wa_contour_profiles_complementary_and_anchored_params():
+    from ihd_cosmo.analysis.fitter import BBN_OMEGA_B_MEAN, BBN_OMEGA_B_SIGMA
+    from ihd_cosmo.analysis.likelihood import evaluate_likelihood
+    from ihd_cosmo.physics.background import W0WAModel
+
+    desi = load_builtin("desi_dr2_bao")
+    # 1. Unanchored (omega_m0, w0) profiles over wa instead of slicing at primary wa
+    spec_un = MatchSpec(dataset_name="desi_dr2_bao", branch=Branch.W0WA, anchor="none")
+    fit_un = fit_dataset(spec_un, desi)
+    c_om_w0 = profile_contour_2d(spec_un, desi, "omega_m0", "w0", grid_size=5)
+    assert c_om_w0["delta_chi2"].shape == (5, 5)
+    assert np.nanmin(c_om_w0["delta_chi2"]) == pytest.approx(0.0, abs=1e-6)
+    wa_best = float(fit_un.primary.params["wa"])
+    h0_best = float(fit_un.primary.params["H0"])
+    # Check an off-center point: profiled chi2 must be strictly better than (or <=) fixed-wa slice
+    improvements = []
+    for ix, om_v in enumerate(c_om_w0["x"]):
+        for iy, w0_v in enumerate(c_om_w0["y"]):
+            chi2_slice = evaluate_likelihood(
+                W0WAModel(omega_m0=float(om_v), H0=h0_best, w0=float(w0_v), wa=wa_best),
+                desi,
+                profile_nuisance=True,
+            ).chi2
+            chi2_prof = float(c_om_w0["chi2"][ix, iy])
+            assert chi2_prof <= chi2_slice + 1e-4
+            improvements.append(chi2_slice - chi2_prof)
+    assert max(improvements) > 0.1
+
+    # 2. Anchored (w0, wa) with BBN profiles over (omega_m0, H0, omega_b) instead of fixing H0/omega_b
+    spec_bbn = MatchSpec(dataset_name="desi_dr2_bao", branch=Branch.W0WA, anchor="bbn")
+    fit_bbn = fit_dataset(spec_bbn, desi)
+    c_w_bbn = profile_contour_2d(spec_bbn, desi, "w0", "wa", grid_size=5)
+    assert c_w_bbn["delta_chi2"].shape == (5, 5)
+    assert np.nanmin(c_w_bbn["delta_chi2"]) == pytest.approx(0.0, abs=1e-6)
+    h0_bbn = float(fit_bbn.primary.params["H0"])
+    wb_bbn = float(fit_bbn.primary.params["omega_b"])
+    om_bbn = float(fit_bbn.primary.params["omega_m0"])
+    bbn_pen = ((wb_bbn - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2
+    improvements_bbn = []
+    for ix, w0_v in enumerate(c_w_bbn["x"]):
+        for iy, wa_v in enumerate(c_w_bbn["y"]):
+            m_fix = W0WAModel(omega_m0=om_bbn, H0=h0_bbn, w0=float(w0_v), wa=float(wa_v))
+            rd_fix = sound_horizon_eh98(wb_bbn, om_bbn, h0_bbn / 100.0)
+            chi2_slice = evaluate_likelihood(
+                m_fix, desi, profile_nuisance=False, r_d=rd_fix, omega_b=wb_bbn
+            ).chi2 + bbn_pen
+            chi2_prof = float(c_w_bbn["chi2"][ix, iy])
+            if np.isfinite(chi2_prof):
+                assert chi2_prof <= chi2_slice + 1e-4
+                improvements_bbn.append(chi2_slice - chi2_prof)
+    assert max(improvements_bbn) > 0.1
+
+
+def test_contour_rejects_fixed_and_closure_branches_and_stamps_legacy_comparisons():
+    desi = load_builtin("desi_dr2_bao")
+    for branch in (Branch.FROZEN, Branch.THEORY_PLANCK, Branch.THEORY_REGISTERED, Branch.THEORY_CLOSURE):
+        spec = MatchSpec(dataset_name="desi_dr2_bao", branch=branch, anchor="bbn")
+        with pytest.raises(ValueError, match="2D parameter contours"):
+            profile_contour_2d(spec, desi, "omega_m0", "c")
+
+    # legacy_audit=True on LCDM primary with an IHD comparison still stamps audit_stamp
+    spec_leg = MatchSpec(
+        dataset_name="desi_dr2_bao",
+        branch=Branch.LCDM,
+        compare=(Branch.FROZEN,),
+        legacy_audit=True,
+    )
+    res_leg = fit_dataset(spec_leg, desi)
+    assert res_leg.provenance["audit_stamp"] == AUDIT_STAMP_LEGACY
+    assert res_leg.provenance["L_is_legacy"] is True
