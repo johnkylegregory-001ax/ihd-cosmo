@@ -905,6 +905,50 @@
     document.querySelectorAll(".dl-fig-btn").forEach((btn) => {
       btn.addEventListener("click", () => downloadFigure(btn.dataset.kind, btn.dataset.fmt));
     });
+
+    window.addEventListener("message", async (event) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== "object" || msg.type !== "ihd-cosmo:load-upload") return;
+      const uploadId = typeof msg.upload_id === "string" ? msg.upload_id.trim() : "";
+      if (!uploadId) return;
+      const entry = {
+        upload_id: uploadId,
+        name: typeof msg.name === "string" && msg.name ? msg.name : uploadId,
+        filename: typeof msg.filename === "string" && msg.filename ? msg.filename : `${uploadId}.csv`,
+        kind: typeof msg.kind === "string" && msg.kind ? msg.kind : "GaussianDataset",
+        n_points: Number(msg.n_points) || 0,
+        observables: Array.isArray(msg.observables) ? msg.observables : [],
+        z_min: msg.z_min ?? null,
+        z_max: msg.z_max ?? null,
+        warnings: Array.isArray(msg.warnings) ? msg.warnings : [],
+      };
+      state.uploads = [entry, ...state.uploads.filter((u) => u.upload_id !== uploadId)];
+      state.datasetSource = {
+        kind: "upload",
+        upload_id: entry.upload_id,
+        name: entry.name,
+        label: `${entry.name} (Lakehouse)`,
+        meta: `${entry.filename} · N=${entry.n_points}`,
+      };
+      state.lastFit = null;
+      renderUploadsHistory();
+      updateActiveDatasetUI();
+      if (entry.warnings.length) {
+        const warnEl = $("fit-warnings");
+        if (warnEl) {
+          warnEl.textContent = entry.warnings.join(" | ");
+          setHidden(warnEl, false);
+        }
+      }
+      activateTab("fit");
+      if (msg.auto_fit !== false) {
+        await runFit();
+        if (!$("fit-results").classList.contains("hidden")) {
+          await renderActivePlot();
+        }
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", () => {

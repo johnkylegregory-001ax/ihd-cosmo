@@ -606,3 +606,13 @@ def test_ui_plot_cmb_anchor_uses_augmented_dataset(monkeypatch: pytest.MonkeyPat
     assert st == 200
     assert captured["n_points"] == 16
     assert captured["chi2_sum"] == pytest.approx(fit_chi2, abs=1e-10)
+
+
+def test_app_js_same_origin_postmessage_handoff_hook() -> None:
+    js = (
+        Path(__file__).resolve().parents[1] / "src/ihd_cosmo/ui/static/app.js"
+    ).read_text(encoding="utf-8")
+    assert "ihd-cosmo:load-upload" in js
+    assert "event.origin !== window.location.origin" in js
+    assert "http://" not in js and "https://" not in js
+
