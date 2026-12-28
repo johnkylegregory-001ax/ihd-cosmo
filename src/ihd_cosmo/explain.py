@@ -857,6 +857,88 @@ _SPECS: dict[str, _ExplainSpec] = {
 EXPLAIN_CATALOG: tuple[str, ...] = tuple(_SPECS.keys())
 _BRANCH_KEYS: frozenset[str] = frozenset(b.value for b in Branch)
 
+_COMPARATOR_SPECS: dict[tuple[str, Branch], _ExplainSpec] = {
+    ("E_z", Branch.LCDM): _ExplainSpec(
+        target="E_z",
+        title="Dimensionless Flat Lambda-CDM Expansion Rate E(z)",
+        latex=(
+            r"E^2(z) = \Omega_{m0}(1+z)^3 + \Omega_{r0}(1+z)^4 + "
+            r"(1 - \Omega_{m0} - \Omega_{r0})"
+        ),
+        plain_english=(
+            "Standard flat Lambda-CDM dimensionless Friedmann equation with matter, "
+            "radiation, and a constant vacuum-energy fraction Omega_DE0 = 1 - Omega_m0 - Omega_r0."
+        ),
+        symbol_keys=("E", "z", "Omega_m0", "Omega_r0", "Omega_de0"),
+        governing_revision="Baseline Comparator (IHD-CAL-021)",
+        decision_ids=("IHD-CAL-021",),
+        evidence_class=BRANCH_PRESETS[Branch.LCDM].evidence_class,
+        maturity=BRANCH_PRESETS[Branch.LCDM].maturity,
+        open_gates=(),
+        retirement_notes=(),
+    ),
+    ("E_z", Branch.W0WA): _ExplainSpec(
+        target="E_z",
+        title="Dimensionless Flat CPL w0waCDM Expansion Rate E(z)",
+        latex=(
+            r"E^2(z) = \Omega_{m0}(1+z)^3 + \Omega_{r0}(1+z)^4 + "
+            r"\Omega_{\mathrm{DE},0}(1+z)^{3(1 + w_0 + w_a)}\exp\!\left(-\frac{3 w_a z}{1+z}\right)"
+        ),
+        plain_english=(
+            "Flat Chevallier-Polarski-Linder (CPL) dark-energy comparator with evolving "
+            "equation of state w(z) = w_0 + w_a z / (1 + z)."
+        ),
+        symbol_keys=("E", "z", "Omega_m0", "Omega_r0", "Omega_de0", "w0", "wa"),
+        governing_revision="Baseline Comparator (CPL)",
+        decision_ids=("CPL",),
+        evidence_class=BRANCH_PRESETS[Branch.W0WA].evidence_class,
+        maturity=BRANCH_PRESETS[Branch.W0WA].maturity,
+        open_gates=(),
+        retirement_notes=(),
+    ),
+    ("eps_H", Branch.LCDM): _ExplainSpec(
+        target="eps_H",
+        title="Flat Lambda-CDM Kinematic Slow-Roll Parameter epsilon_H(z) and Deceleration q(z)",
+        latex=(
+            r"\epsilon_H(z) = -\frac{d\ln H}{d\ln a} = "
+            r"\frac{3\Omega_{m0}(1+z)^3 + 4\Omega_{r0}(1+z)^4}{2 E^2(z)}, "
+            r"\quad q(z) = \epsilon_H(z) - 1"
+        ),
+        plain_english=(
+            "Exact logarithmic expansion-rate slope in flat Lambda-CDM where the "
+            "cosmological constant (w = -1) contributes zero enthalpy term to the numerator."
+        ),
+        symbol_keys=("eps_H", "q", "H", "E", "Omega_m0", "Omega_r0", "Omega_de0", "z"),
+        governing_revision="Baseline Comparator (IHD-CAL-021)",
+        decision_ids=("IHD-CAL-021",),
+        evidence_class="I",
+        maturity=BRANCH_PRESETS[Branch.LCDM].maturity,
+        open_gates=(),
+        retirement_notes=(),
+    ),
+    ("eps_H", Branch.W0WA): _ExplainSpec(
+        target="eps_H",
+        title="Flat CPL w0waCDM Kinematic Slow-Roll Parameter epsilon_H(z) and Deceleration q(z)",
+        latex=(
+            r"\epsilon_H(z) = -\frac{d\ln H}{d\ln a} = "
+            r"\frac{3\Omega_{m0}(1+z)^3 + 4\Omega_{r0}(1+z)^4 + "
+            r"3\Omega_{\mathrm{DE},0}(1 + w(z)) f_{\mathrm{DE}}(z)}{2 E^2(z)}, "
+            r"\quad w(z) = w_0 + \frac{w_a z}{1+z}, \quad q(z) = \epsilon_H(z) - 1"
+        ),
+        plain_english=(
+            "Exact logarithmic expansion-rate slope in flat CPL w0waCDM including the "
+            "evolving dark-energy enthalpy term (1 + w(z)) f_DE(z)."
+        ),
+        symbol_keys=("eps_H", "q", "H", "E", "Omega_m0", "Omega_r0", "Omega_de0", "w0", "wa", "z"),
+        governing_revision="Baseline Comparator (CPL)",
+        decision_ids=("CPL",),
+        evidence_class="I",
+        maturity=BRANCH_PRESETS[Branch.W0WA].maturity,
+        open_gates=(),
+        retirement_notes=(),
+    ),
+}
+
 
 @dataclass(frozen=True)
 class Explanation:
@@ -1145,7 +1227,7 @@ def explain(
             f"Unknown target '{target_key}'. Available targets: {', '.join(EXPLAIN_CATALOG)}."
         )
 
-    spec = _SPECS[target_key]
+    base_spec = _SPECS[target_key]
     try:
         requested_branch = Branch(branch)
     except ValueError as exc:
@@ -1156,22 +1238,31 @@ def explain(
     effective_branch = Branch(target_key) if target_key in _BRANCH_KEYS else requested_branch
     is_ihd_branch = effective_branch not in (Branch.LCDM, Branch.W0WA)
 
-    if spec.ihd_only and not is_ihd_branch:
+    if base_spec.ihd_only and not is_ihd_branch:
         raise ValueError(
             f"Target '{target_key}' is an IHD-native diagnostic and requires an IHD branch, "
             f"not '{effective_branch.value}'."
         )
 
+    spec = _COMPARATOR_SPECS.get((target_key, effective_branch), base_spec)
     band_constant = (L_OLD if legacy_audit else L_HBAR) if is_ihd_branch else None
     audit_stamp = AUDIT_STAMP_LEGACY if legacy_audit else None
 
-    if target_key in _BRANCH_KEYS:
+    if target_key in _BRANCH_KEYS or (target_key, effective_branch) in _COMPARATOR_SPECS:
         decision_ids = spec.decision_ids
+    elif not is_ihd_branch:
+        decision_ids = _dedup_tuple(
+            tuple(d for d in spec.decision_ids if d != "D16.1-1"),
+            _BRANCH_DECISION_IDS[effective_branch],
+        )
     else:
         decision_ids = _dedup_tuple(
             spec.decision_ids,
             _BRANCH_DECISION_IDS[effective_branch],
         )
+
+    open_gates = spec.open_gates if is_ihd_branch else ()
+    retirement_notes = spec.retirement_notes if is_ihd_branch else ()
 
     trace: dict[str, Any] | None = None
     if z is not None:
@@ -1189,8 +1280,8 @@ def explain(
         decision_ids=decision_ids,
         evidence_class=spec.evidence_class,
         maturity=spec.maturity,
-        open_gates=spec.open_gates,
-        retirement_notes=spec.retirement_notes,
+        open_gates=open_gates,
+        retirement_notes=retirement_notes,
         trace=trace,
         branch=effective_branch.value,
         band_constant=band_constant,

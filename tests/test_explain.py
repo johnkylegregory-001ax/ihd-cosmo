@@ -24,6 +24,7 @@ from ihd_cosmo.physics import (
     S8,
     build_model,
     cmb_distance_priors_analytic,
+    distance_modulus,
     f_sigma8,
     ihd_native_diagnostics,
     lensing_efficiency,
@@ -184,7 +185,11 @@ def test_explain_trace_matches_physics_observables():
     )
 
     exp_mu = explain("mu", branch=Branch.THEORY_PLANCK, z=z_eval)
-    assert exp_mu.trace["value"] > 40.0
+    assert math.isclose(
+        exp_mu.trace["value"],
+        distance_modulus(model, z_eval),
+        rel_tol=1e-13,
+    )
 
     exp_pb1 = explain("pb1_noslip", branch=Branch.THEORY_PLANCK, z=z_eval)
     pb1 = pb1_noslip_status()
@@ -248,3 +253,46 @@ def test_explain_invalid_redshift_and_branch_guards():
 
     with pytest.raises(ValueError, match="Branch"):
         explain("E_z", branch="not_a_branch")  # type: ignore[arg-type]
+
+
+def test_explain_comparator_branches_use_comparator_equations_and_clear_ihd_gates():
+    exp_lcdm = explain("E_z", branch=Branch.LCDM, z=0.51)
+    assert r"1 - \Omega_{m0} - \Omega_{r0}" in exp_lcdm.latex
+    assert r"\alpha_I" not in exp_lcdm.latex
+    assert r"L_{\hbar}" not in exp_lcdm.latex
+    assert "Omega_de0" in exp_lcdm.symbols
+    assert "alpha_I" not in exp_lcdm.symbols
+    assert exp_lcdm.open_gates == ()
+    assert exp_lcdm.retirement_notes == ()
+    assert "D16.1-1" not in exp_lcdm.decision_ids
+    assert math.isclose(exp_lcdm.trace["value"], build_model(Branch.LCDM).E(0.51), rel_tol=1e-13)
+
+    exp_w0wa_ez = explain("E_z", branch=Branch.W0WA, z=0.51)
+    assert r"\exp" in exp_w0wa_ez.latex and "w_0" in exp_w0wa_ez.latex
+    assert r"\alpha_I" not in exp_w0wa_ez.latex
+    assert exp_w0wa_ez.open_gates == ()
+    assert exp_w0wa_ez.retirement_notes == ()
+
+    exp_w0wa_eps = explain("eps_H", branch=Branch.W0WA, z=0.51)
+    assert "w(z)" in exp_w0wa_eps.latex and r"f_{\mathrm{DE}}(z)" in exp_w0wa_eps.latex
+    assert r"\alpha_I" not in exp_w0wa_eps.latex
+    assert r"L_{\hbar}" not in exp_w0wa_eps.latex
+    assert "w0" in exp_w0wa_eps.symbols and "wa" in exp_w0wa_eps.symbols
+    assert exp_w0wa_eps.open_gates == ()
+    assert exp_w0wa_eps.retirement_notes == ()
+    assert math.isclose(
+        exp_w0wa_eps.trace["value"],
+        build_model(Branch.W0WA).eps_H(0.51),
+        rel_tol=1e-13,
+    )
+
+    exp_lcdm_eps = explain("eps_H", branch=Branch.LCDM, z=0.51)
+    assert r"\alpha_I" not in exp_lcdm_eps.latex
+    assert exp_lcdm_eps.open_gates == ()
+    assert exp_lcdm_eps.retirement_notes == ()
+
+    exp_lcdm_dm = explain("D_M", branch=Branch.LCDM, z=0.51)
+    assert exp_lcdm_dm.open_gates == ()
+    assert exp_lcdm_dm.retirement_notes == ()
+    assert "D16.1-1" not in exp_lcdm_dm.decision_ids
+
