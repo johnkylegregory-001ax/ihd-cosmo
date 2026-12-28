@@ -12,6 +12,7 @@ import numpy as np
 from ihd_cosmo.constants import (
     AUDIT_STAMP_LEGACY,
     BRANCH_PRESETS,
+    IHD_OPEN_GATES,
     L_HBAR,
     L_OLD,
     Branch,
@@ -43,12 +44,6 @@ _SIGMA8_FIDUCIAL: float = (
     BRANCH_PRESETS[Branch.THEORY_PLANCK].sigma_8 or 0.8075215141193277
 )
 _FLOOR_BAND: tuple[float, float] = (0.978, 1.0)
-
-_IHD_OPEN_GATES: tuple[str, ...] = (
-    "PSD-3 (first-principles derivation of spectral/horizon floor band)",
-    "PSD-8 (post-PB1 perturbation sector bounds beyond smooth background)",
-    "CL-ε (closure floor scale c = pi^2/4 and H_eps derivation)",
-)
 
 _IHD_RETIREMENT_NOTES: tuple[str, ...] = (
     "Retired band constant L_old = 73.94740646 (L_log): replaced by canonical "
@@ -358,7 +353,7 @@ class _ExplainSpec:
     decision_ids: tuple[str, ...]
     evidence_class: str
     maturity: str
-    open_gates: tuple[str, ...] = _IHD_OPEN_GATES
+    open_gates: tuple[str, ...] = IHD_OPEN_GATES
     retirement_notes: tuple[str, ...] = _IHD_RETIREMENT_NOTES
     ihd_only: bool = False
 

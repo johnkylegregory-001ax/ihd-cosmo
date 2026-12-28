@@ -42,6 +42,14 @@ RHO_CRIT_100_SI: float = (
 H_EPS_THEORY_KMS_MPC: float = 57.0447
 
 
+# Canonical open theory gates shared by model provenance, explain(), and fit_dataset()
+IHD_OPEN_GATES: tuple[str, ...] = (
+    "PSD-3 (first-principles derivation of spectral/horizon floor band)",
+    "PSD-8 (post-PB1 perturbation sector bounds beyond smooth background)",
+    "CL-ε (closure floor scale c = pi^2/4 and H_eps derivation)",
+)
+
+
 class Branch(str, Enum):
     """Strict five-branch IHD taxonomy plus flat LCDM and w0waCDM comparators."""
 
@@ -87,6 +95,7 @@ BRANCH_PRESETS: dict[Branch, BranchPreset] = {
         H0=67.777941,
         omega_m0=0.307680442,
         alpha_I=0.7058279389,
+        open_gates=IHD_OPEN_GATES,
         notes="Frozen alpha_I and H0 on canonical band L_HBAR.",
     ),
     Branch.THEORY_PLANCK: BranchPreset(
@@ -101,6 +110,7 @@ BRANCH_PRESETS: dict[Branch, BranchPreset] = {
         c=C_THEORY_REGISTERED,
         r_d=147.34673351880414,
         sigma_8=0.8075215141193277,
+        open_gates=IHD_OPEN_GATES,
         notes="Theory branch c = pi^2/4 conditioned on Planck 2018.",
     ),
     Branch.THEORY_REGISTERED: BranchPreset(
@@ -113,6 +123,7 @@ BRANCH_PRESETS: dict[Branch, BranchPreset] = {
         H0=67.85,
         omega_m0=0.3066,
         c=C_THEORY_REGISTERED,
+        open_gates=IHD_OPEN_GATES,
         notes="Registered prediction with complete odd-integer series c = pi^2/4.",
     ),
     Branch.THEORY_CLOSURE: BranchPreset(
@@ -124,6 +135,7 @@ BRANCH_PRESETS: dict[Branch, BranchPreset] = {
         maturity="H2",
         H0=67.88832614097082,
         c=C_THEORY_REGISTERED,
+        open_gates=IHD_OPEN_GATES,
         notes="One free background parameter H0 with fixed c = pi^2/4 (H_eps = 57.0447 km/s/Mpc).",
     ),
     Branch.FREE: BranchPreset(
@@ -135,6 +147,7 @@ BRANCH_PRESETS: dict[Branch, BranchPreset] = {
         maturity="H2",
         H0=67.777941,
         omega_m0=0.307680442,
+        open_gates=IHD_OPEN_GATES,
         notes="1D Omega_m0 unanchored or 3D (omega_b, omega_c, h) anchored.",
     ),
     Branch.LCDM: BranchPreset(

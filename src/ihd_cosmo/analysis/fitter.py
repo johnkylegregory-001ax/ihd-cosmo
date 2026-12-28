@@ -15,6 +15,7 @@ from ihd_cosmo.analysis.likelihood import LikelihoodEvaluation, evaluate_likelih
 from ihd_cosmo.constants import (
     AUDIT_STAMP_LEGACY,
     BRANCH_PRESETS,
+    IHD_OPEN_GATES,
     L_HBAR,
     L_OLD,
     OMEGA_R_DEFAULT,
@@ -63,11 +64,6 @@ _SCALE_ANCHOR_OBSERVABLES: frozenset[Observable] = frozenset(
     {Observable.H_Z} | _CMB_PRIOR_OBSERVABLES
 )
 _NUISANCE_CORE_KEYS: frozenset[str] = frozenset({"A_bao", "delta_M", "sigma8_0"})
-_IHD_OPEN_GATES: tuple[str, ...] = (
-    "PSD-3 (first-principles derivation of spectral/horizon floor band)",
-    "PSD-8 (post-PB1 perturbation sector bounds beyond smooth background)",
-    "CL-ε (closure floor scale c = pi^2/4 and H_eps derivation)",
-)
 
 
 class ScaleAnchorError(ValueError):
@@ -135,7 +131,8 @@ def _require_scale_anchor(spec: MatchSpec, dataset: DatasetLike, requested: str)
         )
 
 
-def _augment_dataset_for_anchor(spec: MatchSpec, dataset: DatasetLike) -> tuple[DatasetLike, list[str]]:
+def augment_dataset_for_spec(spec: MatchSpec, dataset: DatasetLike) -> tuple[DatasetLike, list[str]]:
+    """Augment *dataset* with anchor-implied priors (e.g. Planck 2018 CMB for ``anchor='cmb'``)."""
     notes: list[str] = []
     if spec.anchor == "cc" and Observable.H_Z not in _dataset_observables(dataset):
         raise ScaleAnchorError(
@@ -705,10 +702,9 @@ def _fit_single_branch(
             branch, omega_r0=spec.omega_r0, legacy_audit=spec.legacy_audit
         )
         wb_fixed = spec.fixed_omega_b
-        compute_rd = False
         if wb_fixed is None and (bbn_active or has_cmb):
             wb_fixed = BBN_OMEGA_B_MEAN
-            compute_rd = bbn_active and (spec.fixed_r_d is None)
+        compute_rd = (bbn_active or has_cmb) and (spec.fixed_r_d is None)
         ev = _eval_model_with_spec(
             model,
             dataset,
@@ -717,15 +713,28 @@ def _fit_single_branch(
             compute_rd_from_wb=compute_rd,
         )
         rd_used = spec.fixed_r_d
-        if rd_used is None and preset.r_d is not None and "A_bao" not in ev.profiled_nuisances:
+        if (
+            rd_used is None
+            and (compute_rd or (wb_fixed is not None and not spec.profile_nuisance))
+            and wb_fixed is not None
+        ):
+            if spec.backend == "pure-python":
+                rd_used = sound_horizon_eh98(wb_fixed, model.omega_m0, model.H0 / 100.0)
+            elif has_bao:
+                from ihd_cosmo.physics.camb_backend import camb_background
+
+                h = model.H0 / 100.0
+                omega_c = model.omega_m0 * h * h - wb_fixed - _OMEGA_NU_MINIMAL
+                rd_used = float(
+                    camb_background(model, omega_b=wb_fixed, omega_c=omega_c).r_drag
+                )
+        elif rd_used is None and preset.r_d is not None and "A_bao" not in ev.profiled_nuisances:
             rd_used = preset.r_d
-        elif rd_used is None and compute_rd and wb_fixed is not None and spec.backend == "pure-python":
-            rd_used = sound_horizon_eh98(wb_fixed, model.omega_m0, model.H0 / 100.0)
         params = _make_params_dict(
             model,
             anchored=True,
             branch=branch,
-            omega_b=wb_fixed if (bbn_active or spec.fixed_omega_b is not None) else None,
+            omega_b=wb_fixed if (bbn_active or has_cmb or spec.fixed_omega_b is not None) else None,
             r_d=rd_used,
         )
         return _finalize_summary(
@@ -747,13 +756,9 @@ def _fit_single_branch(
     # 2. Theory Closure: 1D bounded H0 fit holding c = pi^2/4 fixed
     if branch is Branch.THEORY_CLOSURE:
         wb_fixed = spec.fixed_omega_b
-        compute_rd = False
-        if bbn_active:
-            if wb_fixed is None:
-                wb_fixed = BBN_OMEGA_B_MEAN
-            compute_rd = spec.fixed_r_d is None
-        elif has_cmb and wb_fixed is None:
+        if wb_fixed is None and (bbn_active or has_cmb):
             wb_fixed = BBN_OMEGA_B_MEAN
+        compute_rd = (bbn_active or has_cmb) and (spec.fixed_r_d is None)
 
         wb_guard = wb_fixed if (compute_rd or has_cmb or spec.backend == "camb-background") else None
         h0_lo, h0_hi = _closure_h0_bounds(spec.omega_r0, spec.legacy_audit, wb_guard)
@@ -815,13 +820,22 @@ def _fit_single_branch(
         s2.update(closure_derived(h0_2s))
 
         rd_used = spec.fixed_r_d
-        if rd_used is None and compute_rd and wb_fixed is not None and spec.backend == "pure-python":
-            rd_used = sound_horizon_eh98(wb_fixed, model.omega_m0, model.H0 / 100.0)
+        if rd_used is None and compute_rd and wb_fixed is not None:
+            if spec.backend == "pure-python":
+                rd_used = sound_horizon_eh98(wb_fixed, model.omega_m0, model.H0 / 100.0)
+            elif has_bao:
+                from ihd_cosmo.physics.camb_backend import camb_background
+
+                h = model.H0 / 100.0
+                omega_c = model.omega_m0 * h * h - wb_fixed - _OMEGA_NU_MINIMAL
+                rd_used = float(
+                    camb_background(model, omega_b=wb_fixed, omega_c=omega_c).r_drag
+                )
         params = _make_params_dict(
             model,
             anchored=True,
             branch=branch,
-            omega_b=wb_fixed if (bbn_active or spec.fixed_omega_b is not None) else None,
+            omega_b=wb_fixed if (bbn_active or has_cmb or spec.fixed_omega_b is not None) else None,
             r_d=rd_used,
         )
         return _finalize_summary(
@@ -1098,7 +1112,8 @@ def _fit_single_branch(
     free_idx = [i for i, (lo, hi) in enumerate(bounds_d) if hi > lo]
     scales_full = np.array([0.0005, 0.01, 0.02] + ([0.3, 1.0] if is_w0wa else []), dtype=float)
     compute_rd_d = spec.fixed_r_d is None and (bbn_active or has_cmb or has_bao)
-    prior_pts = 1 if (bbn_active and spec.fixed_omega_b is None) else 0
+    use_bbn_prior = bbn_active and (spec.fixed_omega_b is None)
+    prior_pts = 1 if use_bbn_prior else 0
 
     def unpack_density(x_free: np.ndarray) -> np.ndarray:
         full = np.array(
@@ -1144,7 +1159,7 @@ def _fit_single_branch(
                 omega_b=wb,
                 compute_rd_from_wb=compute_rd_d,
             )
-            bbn_chi2 = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if bbn_active else 0.0
+            bbn_chi2 = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if use_bbn_prior else 0.0
             tot = float(ev_try.chi2 + bbn_chi2)
             if not math.isfinite(tot):
                 return 1.0e12, None, None, 0.0
@@ -1204,12 +1219,23 @@ def _fit_single_branch(
         free_names, x_best_d, cov_x_d, free_bounds, dens_derived
     )
     extra_probe: dict[str, float] = {}
-    if bbn_active:
+    if use_bbn_prior:
         extra_probe["bbn_omega_b_prior"] = float(bbn_chi2)
 
     rd_used = spec.fixed_r_d
-    if rd_used is None and compute_rd_d and spec.backend == "pure-python":
-        rd_used = sound_horizon_eh98(float(full_best[0]), model_best.omega_m0, float(full_best[2]))
+    if rd_used is None and compute_rd_d:
+        if spec.backend == "pure-python":
+            rd_used = sound_horizon_eh98(float(full_best[0]), model_best.omega_m0, float(full_best[2]))
+        elif has_bao:
+            from ihd_cosmo.physics.camb_backend import camb_background
+
+            rd_used = float(
+                camb_background(
+                    model_best,
+                    omega_b=float(full_best[0]),
+                    omega_c=float(full_best[1]),
+                ).r_drag
+            )
     params_d = _make_params_dict(
         model_best,
         anchored=True,
@@ -1286,7 +1312,7 @@ def fit_dataset(spec: MatchSpec, dataset: DatasetLike) -> FitResult:
             "dataset must be GaussianDataset, TabulatedGridDataset, or JointDataset, "
             f"got {type(dataset).__name__}."
         )
-    eff_dataset, anchor_notes = _augment_dataset_for_anchor(spec, dataset)
+    eff_dataset, anchor_notes = augment_dataset_for_spec(spec, dataset)
     primary = _fit_single_branch(spec.branch, spec, eff_dataset, anchor_notes)
 
     comparisons: dict[str, BranchFitSummary] = {}
@@ -1320,7 +1346,7 @@ def fit_dataset(spec: MatchSpec, dataset: DatasetLike) -> FitResult:
         "audit_stamp": audit_stamp,
         "evidence_class": preset.evidence_class,
         "maturity": preset.maturity,
-        "open_gates": list(_IHD_OPEN_GATES) if is_ihd else [],
+        "open_gates": list(preset.open_gates) if is_ihd else [],
         "n_free_bg": primary.n_free_bg,
         "nuisance_mode": primary.nuisance_mode,
         "anchor": spec.anchor,
@@ -1414,10 +1440,11 @@ def profile_contour_2d(
             f"Parameters ('w0', 'wa') require branch=Branch.W0WA, got '{spec.branch.value}'."
         )
 
-    eff_dataset, _ = _augment_dataset_for_anchor(spec, dataset)
+    eff_dataset, _ = augment_dataset_for_spec(spec, dataset)
     fit_res = fit_dataset(spec, dataset)
     primary = fit_res.primary
     bbn_active = spec.anchor == "bbn"
+    use_bbn_prior = bbn_active and (spec.fixed_omega_b is None)
     band_L = L_OLD if spec.legacy_audit else L_HBAR
     anchored = _has_scale_anchor(spec, eff_dataset)
     obs_eff = _dataset_observables(eff_dataset)
@@ -1429,7 +1456,7 @@ def profile_contour_2d(
         if spec.fixed_omega_b is not None:
             wb = spec.fixed_omega_b
             ev = _eval_model_with_spec(model, eff_dataset, spec, omega_b=wb, compute_rd_from_wb=compute_rd)
-            bbn = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if bbn_active else 0.0
+            bbn = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if use_bbn_prior else 0.0
             return float(ev.chi2 + bbn)
 
         h = model.H0 / 100.0
@@ -1444,7 +1471,7 @@ def profile_contour_2d(
         def wb_obj(wb: float) -> float:
             try:
                 ev = _eval_model_with_spec(model, eff_dataset, spec, omega_b=wb, compute_rd_from_wb=compute_rd)
-                bbn = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if bbn_active else 0.0
+                bbn = ((wb - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if use_bbn_prior else 0.0
                 val = float(ev.chi2 + bbn)
                 return val if math.isfinite(val) else 1.0e12
             except ValueError:
@@ -1515,7 +1542,7 @@ def profile_contour_2d(
                     omega_b=wb_v,
                     compute_rd_from_wb=bool(compute_rd and wb_v is not None),
                 )
-                bbn = ((wb_v - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if (bbn_active and wb_v is not None) else 0.0
+                bbn = ((wb_v - BBN_OMEGA_B_MEAN) / BBN_OMEGA_B_SIGMA) ** 2 if (use_bbn_prior and wb_v is not None) else 0.0
                 val = float(ev_v.chi2 + bbn)
                 return val if math.isfinite(val) else 1.0e12
             except ValueError:

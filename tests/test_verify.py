@@ -25,6 +25,7 @@ def test_core_verification_suite_passes_and_writes_sha256_bundle(tmp_path):
         "IHD-CAL-017-DESI-BAO",
         "IHD-CAL-017-SDSS-GRID",
         "IHD-CAL-019-GROWTH",
+        "IHD-CAL-022-SN-OFFSET",
         "IHD-CAL-036-FLOOR-BAND",
         "IHD-CAL-039-DELTA-Z0",
         "ID-EXACT-DIFF",
@@ -101,7 +102,7 @@ def test_full_verification_suite_skips_cleanly_when_camb_absent(monkeypatch):
 
     core_checks = [c for c in rep.checks if c.backend == "pure-python"]
     camb_checks = [c for c in rep.checks if c.backend == "camb-background"]
-    assert len(core_checks) == 9
+    assert len(core_checks) == 10
     assert all(c.status == "PASS" for c in core_checks)
     assert len(camb_checks) == 3
     assert all(c.status == "SKIP" and c.measured is None and c.notes for c in camb_checks)
@@ -175,4 +176,14 @@ def test_full_verification_input_sha256_matches_manifest_and_fail_status(monkeyp
     rep_fail = run_verification(suite="core")
     assert rep_fail.overall_status == "FAIL"
     assert rep_fail.to_dict()["failed_count"] == 1
+
+
+def test_cal_022_sn_offset_notes_external_catalogs():
+    rep = run_verification(suite="core")
+    cal22 = next(c for c in rep.checks if c.check_id == "IHD-CAL-022-SN-OFFSET")
+    assert cal22.status == "PASS"
+    assert "Pantheon+" in cal22.notes
+    assert "Union3" in cal22.notes
+    assert "DES-SN5YR" in cal22.notes
+    assert "fetched externally" in cal22.notes
 

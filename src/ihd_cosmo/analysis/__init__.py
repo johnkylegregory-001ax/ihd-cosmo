@@ -13,6 +13,7 @@ from ihd_cosmo.analysis.fitter import (
     FitResult,
     MatchSpec,
     ScaleAnchorError,
+    augment_dataset_for_spec,
     fit_dataset,
     profile_contour_2d,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "LikelihoodEvaluation",
     "MatchSpec",
     "ScaleAnchorError",
+    "augment_dataset_for_spec",
     "binned_covariance_residuals",
     "cross_probe_tension",
     "data_correlation_matrix",

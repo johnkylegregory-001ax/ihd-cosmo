@@ -14,7 +14,7 @@ import numpy as np
 import scipy
 
 import ihd_cosmo
-from ihd_cosmo.analysis.correlations import floor_by_epoch
+from ihd_cosmo.analysis.correlations import binned_covariance_residuals, floor_by_epoch
 from ihd_cosmo.analysis.fitter import MatchSpec, fit_dataset
 from ihd_cosmo.analysis.likelihood import evaluate_likelihood
 from ihd_cosmo.constants import BRANCH_PRESETS, L_HBAR, OMEGA_R_DEFAULT, Branch
@@ -25,6 +25,7 @@ from ihd_cosmo.physics.camb_backend import camb_background, is_camb_available
 from ihd_cosmo.physics.observables import (
     D_M,
     D_V,
+    distance_modulus,
     f_sigma8,
     ihd_native_diagnostics,
     pb1_noslip_status,
@@ -367,6 +368,105 @@ def _check_cal_019_growth() -> CheckResult:
         notes=(
             "Pure-Python ODE with Omega_r0=9e-5; IHD-CAL-019 CAMB mnu=0.06 at z=0 "
             "is 0.418818 (0.16% higher)."
+        ),
+    )
+
+
+def _check_cal_022_sn_offset() -> CheckResult:
+    """Verify IHD-CAL-022 distance-modulus offset profiling and correlated binning across z=0.05..2.087."""
+    tp = build_model(Branch.THEORY_PLANCK)
+    frozen = build_model(Branch.FROZEN)
+    lcdm_matched = LCDMModel(omega_m0=tp.omega_m0, H0=tp.H0, omega_r0=tp.omega_r0)
+    z_sn = np.array([0.05, 0.25, 0.5, 1.0, 1.5, 2.087], dtype=float)
+    mu_tp = np.asarray(distance_modulus(tp, z_sn), dtype=float)
+    mu_fr = np.asarray(distance_modulus(frozen, z_sn), dtype=float)
+    mu_lc = np.asarray(distance_modulus(lcdm_matched, z_sn), dtype=float)
+
+    dmu_vs_frozen = mu_tp - mu_fr
+    dmu_vs_lcdm = mu_tp - mu_lc
+    expected_dmu_frozen = np.array(
+        [
+            -0.003515330497833702,
+            -0.003444451678390692,
+            -0.0033656802566426336,
+            -0.0032479730744086055,
+            -0.003172382347138125,
+            -0.0031158305791691987,
+        ],
+        dtype=float,
+    )
+    expected_dmu_lcdm = np.array(
+        [
+            -0.00012165576711709036,
+            -0.0005482374400074264,
+            -0.0009294570983371386,
+            -0.0012833985188649422,
+            -0.0013539500465213905,
+            -0.0013198914867231792,
+        ],
+        dtype=float,
+    )
+
+    delta_m_true = -19.253
+    cov = np.eye(len(z_sn), dtype=float) * (0.015**2)
+    for i in range(len(z_sn) - 1):
+        cov[i, i + 1] = 0.25 * (0.015**2)
+        cov[i + 1, i] = 0.25 * (0.015**2)
+
+    sn_ds = GaussianDataset(
+        name="cal022_sn_ref",
+        z=z_sn,
+        observables=[Observable.MU] * len(z_sn),
+        values=mu_tp + delta_m_true,
+        cov=cov,
+    )
+    ev = evaluate_likelihood(tp, sn_ds, profile_nuisance=True)
+    dm_prof = float(ev.profiled_nuisances["delta_M"])
+    ev_fr = evaluate_likelihood(frozen, sn_ds, profile_nuisance=True)
+    assert ev_fr.residuals is not None
+    binned = binned_covariance_residuals(z_sn, ev_fr.residuals, cov, n_bins=3)
+    bin_eigs = np.linalg.eigvalsh(binned["cov_bin"])
+
+    measured = {
+        "z": z_sn.tolist(),
+        "delta_mu_tp_minus_frozen": dmu_vs_frozen.tolist(),
+        "delta_mu_tp_minus_matched_lcdm": dmu_vs_lcdm.tolist(),
+        "profiled_delta_M": dm_prof,
+        "chi2_self_after_profiling": float(ev.chi2),
+        "chi2_frozen_after_profiling": float(ev_fr.chi2),
+        "binned_min_eig": float(np.min(bin_eigs)),
+    }
+    expected = {
+        "delta_mu_tp_minus_frozen": expected_dmu_frozen.tolist(),
+        "delta_mu_tp_minus_matched_lcdm": expected_dmu_lcdm.tolist(),
+        "profiled_delta_M": delta_m_true,
+        "chi2_self_after_profiling": 0.0,
+    }
+    tolerance = {
+        "delta_mu_atol": 1e-7,
+        "delta_M_atol": 1e-10,
+        "chi2_self_atol": 1e-12,
+    }
+    passed = (
+        bool(np.allclose(dmu_vs_frozen, expected_dmu_frozen, atol=1e-7, rtol=0.0))
+        and bool(np.allclose(dmu_vs_lcdm, expected_dmu_lcdm, atol=1e-7, rtol=0.0))
+        and abs(dm_prof - delta_m_true) <= 1e-10
+        and float(ev.chi2) <= 1e-12
+        and float(np.min(bin_eigs)) > 0.0
+    )
+    return CheckResult(
+        check_id="IHD-CAL-022-SN-OFFSET",
+        benchmark="IHD-CAL-022 (SN Distance-Modulus Offset Profiling)",
+        status="PASS" if passed else "FAIL",
+        measured=measured,
+        expected=expected,
+        tolerance=tolerance,
+        backend="pure-python",
+        notes=(
+            "Analytic reference check for IHD-CAL-022 distance-modulus offset profiling "
+            "Delta_mu(z=0.05..2.087) on THEORY_PLANCK vs FROZEN (IHD-CAL-016) and matched LCDM. "
+            "Full multi-thousand-lightcurve Pantheon+, Union3, and DES-SN5YR catalogs are "
+            "fetched externally rather than bundled inside ihd-cosmo."
         ),
     )
 
@@ -757,6 +857,12 @@ def run_verification(
             "IHD-CAL-019 (Linear Growth ODE & P-B1 No-Slip)",
             "pure-python",
             _check_cal_019_growth,
+        ),
+        _run_guarded_check(
+            "IHD-CAL-022-SN-OFFSET",
+            "IHD-CAL-022 (SN Distance-Modulus Offset Profiling)",
+            "pure-python",
+            _check_cal_022_sn_offset,
         ),
         _run_guarded_check(
             "IHD-CAL-036-FLOOR-BAND",

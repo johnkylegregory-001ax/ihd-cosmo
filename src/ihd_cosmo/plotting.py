@@ -235,6 +235,39 @@ def _ordered_comparators(fit_result: FitResult) -> list[tuple[str, Any]]:
     return items[:3]
 
 
+def _reconstruct_eval(
+    summary: Any,
+    spec: Any,
+    sub_ds: GaussianDataset | JointDataset,
+) -> Any:
+    nuis = summary.profiled_nuisances or {}
+    has_prof_bao = any(k.split(".")[-1] == "A_bao" for k in nuis)
+    has_prof_any = any(
+        k.split(".")[-1] in ("A_bao", "delta_M", "sigma8_0") for k in nuis
+    )
+    if not has_prof_bao:
+        rd_val = summary.params.get("r_d")
+        if rd_val is None:
+            rd_val = spec.fixed_r_d
+    else:
+        rd_val = spec.fixed_r_d
+    wb_val = summary.params.get("omega_b")
+    if wb_val is None:
+        wb_val = spec.fixed_omega_b
+    s8_val = summary.params.get("sigma8_0")
+    if s8_val is None:
+        s8_val = spec.fixed_sigma8_0
+    return evaluate_likelihood(
+        summary._model,
+        sub_ds,
+        profile_nuisance=bool(has_prof_any),
+        r_d=None if rd_val is None else float(rd_val),
+        sigma8_0=None if s8_val is None else float(s8_val),
+        omega_b=None if wb_val is None else float(wb_val),
+        backend=spec.backend,
+    )
+
+
 def _extract_gaussian_bundle(
     fit_result: FitResult,
     dataset: GaussianDataset | TabulatedGridDataset | JointDataset,
@@ -282,15 +315,7 @@ def _extract_gaussian_bundle(
         white_p = np.asarray(prim_ev.whitened_pulls, dtype=float)
     elif fit_result.primary._model is not None:
         sub_ds: GaussianDataset | JointDataset = g_list[0] if len(g_list) == 1 else JointDataset(g_list)
-        ev = evaluate_likelihood(
-            fit_result.primary._model,
-            sub_ds,
-            profile_nuisance=fit_result.spec.profile_nuisance,
-            r_d=fit_result.spec.fixed_r_d,
-            sigma8_0=fit_result.spec.fixed_sigma8_0,
-            omega_b=fit_result.primary.params.get("omega_b") or fit_result.spec.fixed_omega_b,
-            backend=fit_result.spec.backend,
-        )
+        ev = _reconstruct_eval(fit_result.primary, fit_result.spec, sub_ds)
         assert ev.residuals is not None and ev.marginal_pulls is not None and ev.whitened_pulls is not None
         resid_p = ev.residuals
         marg_p = ev.marginal_pulls
@@ -319,15 +344,7 @@ def _extract_gaussian_bundle(
             )
         elif comp_sum._model is not None:
             sub_ds = g_list[0] if len(g_list) == 1 else JointDataset(g_list)
-            ev_c = evaluate_likelihood(
-                comp_sum._model,
-                sub_ds,
-                profile_nuisance=fit_result.spec.profile_nuisance,
-                r_d=fit_result.spec.fixed_r_d,
-                sigma8_0=fit_result.spec.fixed_sigma8_0,
-                omega_b=comp_sum.params.get("omega_b") or fit_result.spec.fixed_omega_b,
-                backend=fit_result.spec.backend,
-            )
+            ev_c = _reconstruct_eval(comp_sum, fit_result.spec, sub_ds)
             if ev_c.residuals is not None and ev_c.marginal_pulls is not None and ev_c.whitened_pulls is not None:
                 comp_data.append((comp_key, label, ev_c.residuals, ev_c.marginal_pulls, ev_c.whitened_pulls))
 
@@ -616,8 +633,22 @@ def _render_pulls(
         zorder=4,
     )
 
-    y_lim_m = max(2.6, 1.18 * float(np.max(np.abs(marg_p))))
-    y_lim_w = max(2.95, 1.32 * float(np.max(np.abs(white_p))))
+    all_marg = [np.abs(marg_p)] + [
+        np.abs(cmarg) for _ck, _cl, _cr, cmarg, _cw in bundle["comparators"]
+    ]
+    all_white = [np.abs(white_p)] + [
+        np.abs(cwhite) for _ck, _cl, _cr, _cm, cwhite in bundle["comparators"]
+    ]
+    max_marg = max(
+        (float(np.nanmax(a)) for a in all_marg if a.size and np.any(np.isfinite(a))),
+        default=0.0,
+    )
+    max_white = max(
+        (float(np.nanmax(a)) for a in all_white if a.size and np.any(np.isfinite(a))),
+        default=0.0,
+    )
+    y_lim_m = max(2.6, 1.18 * max_marg)
+    y_lim_w = max(2.95, 1.32 * max_white)
     ax_marg.set_ylim(-y_lim_m, y_lim_m)
     ax_white.set_ylim(-y_lim_w, y_lim_w)
     ax_marg.set_xlabel("Redshift $z$")
@@ -824,7 +855,12 @@ def _render_contours(
         Patch(facecolor=style["band_1s"], edgecolor=style["primary"], alpha=0.55, label=rf"$1\sigma$ ($\Delta\chi^2 = {lvl_1:.2f}$)"),
         Patch(facecolor=style["band_2s"], edgecolor=style["accent"], alpha=0.42, label=rf"$2\sigma$ ($\Delta\chi^2 = {lvl_2:.2f}$)"),
     ]
-    if param_x in best_fit and param_y in best_fit:
+    if (
+        param_x in best_fit
+        and param_y in best_fit
+        and best_fit[param_x] is not None
+        and best_fit[param_y] is not None
+    ):
         bx = float(best_fit[param_x])
         by = float(best_fit[param_y])
         sc = ax.scatter(

@@ -44,8 +44,8 @@
       ],
       "kind": "diagnostic_csv",
       "evidence_class": "N",
-      "citation": "IHD internal calibration table (corpus/data/IHD_internal_calibration_object_residuals.csv)",
-      "doi_or_arxiv": "internal-ihd-corpus",
+      "citation": "IHD Rev 16.1/16.3 public calibration series (20-object redshift residual comparison table)",
+      "doi_or_arxiv": "IHD-CAL-039",
       "description": "20-object redshift residual comparison table (z=0.0778 to 3.911); no published uncertainties (diagnostic only).",
       "sha256": "1bb71e5ed602e2c5f2ce921e39de4e9bea4c7b6287fe1da9d5b2fe0f71e1d553",
       "size_bytes": 2083
@@ -57,7 +57,7 @@
       "kind": "forecast_gaussian",
       "evidence_class": "N",
       "citation": "IHD-CAL-054 (2026-12-25), Euclid 2027 blind forecast",
-      "doi_or_arxiv": "internal-ihd-cal-054",
+      "doi_or_arxiv": "IHD-CAL-054",
       "description": "Pre-registered Euclid 2027 blind forecast (4 bins, DM/rd, DH/rd, fsigma8, full_survey 14000 deg^2 & first_release 1900 deg^2).",
       "sha256": "b7ea115d22d232cbbf3a54ce4a0b92087e0d570952c4abec9e69e529d5859867",
       "size_bytes": 7023
@@ -72,8 +72,8 @@
       "citation": "Chen, Huang & Wang (2019), JCAP 02 (2019) 028; DESI Collaboration (2025) Appendix A eqs. A1-A2",
       "doi_or_arxiv": "arXiv:1808.05724 / 10.1088/1475-7516/2019/02/028; arXiv:2503.14738",
       "description": "Compressed CMB distance priors for Planck 2018 (R, l_A, omega_b) and DESI DR2 Appendix A (theta_*, omega_b, omega_bc).",
-      "sha256": "a7a0a5a1de89b0bcaabad3611a1bcdeccc69db2ad6db5710f99d1a525b3e9fa4",
-      "size_bytes": 1724
+      "sha256": "ecaad03d33611e5ab0557c07d9fd9e6e0a375328fd2cf26dd580633a2846e8e6",
+      "size_bytes": 1777
     },
     "cc_growth_demo.csv": {
       "builtin_names": [
@@ -138,7 +138,7 @@
       ],
       "evidence_class": "O",
       "citation": "DESI Collaboration (2025), DESI DR2 Results II, Appendix A, eqs. A1-A2",
-      "description": "Exact values copied from analysis/desi/de_fit.py (CMB_MEAN, CMB_ICOV^-1)."
+      "description": "DESI Collaboration (2025), arXiv:2503.14738, Appendix A, eqs. A1-A2 (theta_star, omega_b, omega_bc compressed CMB prior)."
     },
     {
       "name": "ihd_20obj_residuals",
@@ -147,7 +147,7 @@
         "ihd_20obj_residuals.csv"
       ],
       "evidence_class": "N",
-      "citation": "IHD internal calibration table (corpus/data/IHD_internal_calibration_object_residuals.csv)",
+      "citation": "IHD Rev 16.1/16.3 public calibration series (20-object redshift residual comparison table)",
       "description": "20-object redshift residual comparison table (z=0.0778 to 3.911); no published uncertainties (diagnostic only)."
     },
     {

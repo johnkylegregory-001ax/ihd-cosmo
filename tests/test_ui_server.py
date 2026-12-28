@@ -435,3 +435,174 @@ def test_cli_ui_signature_parity(monkeypatch: pytest.MonkeyPatch) -> None:
         "open_browser": False,
         "base_prefix": "/cosmo",
     }
+
+
+def test_prefix_xss_guards_and_wsgi_boundary() -> None:
+    from ihd_cosmo.ui.server import normalize_prefix
+
+    for bad in (
+        '/foo" onclick="alert(1)',
+        "/foo'bar",
+        "/foo<script>",
+        "/foo bar",
+        "/foo\nbar",
+        "/foo\x00bar",
+        "/foo?x=1",
+        "/foo#frag",
+        "/foo\\bar",
+        "/foo/../bar",
+        "/foo//bar",
+        "/cosmo\n",
+    ):
+        with pytest.raises(ValueError):
+            normalize_prefix(bad)
+
+    app = WorkbenchApp(base_prefix="/cosmo")
+    # /cosmos must NOT match /cosmo prefix
+    st, _hdrs, _body = _run_wsgi(app, "GET", "/cosmos/api/v1/health")
+    assert st == 404
+    # With script_name="/cosmo", /cosmo_sub does not falsely match unstripped prefix
+    st, _hdrs, _body = _run_wsgi(app, "GET", "/cosmo_sub", script_name="/cosmo")
+    assert st == 404  # properly prepends /cosmo -> /cosmo/cosmo_sub -> unknown route
+
+    # _render_index escapes attribute value even if base_prefix were mutated
+    app.base_prefix = '/x" onerror="alert(1)'
+    st, _ct, data = app._render_index()
+    assert st == 200
+    assert 'href="/x&quot; onerror=&quot;alert(1)/static/style.css"' in data.decode("utf-8")
+
+
+def test_plot_grid_size_bounds_and_cov_filename_validation() -> None:
+    app = WorkbenchApp(base_prefix="/cosmo")
+
+    for bad_gs in (0, 1, -5, 42, 1000, True, 3.5):
+        st, _ct, body = app.handle(
+            "POST",
+            "/cosmo/api/v1/plot",
+            "",
+            json.dumps(
+                {
+                    "builtin": "desi_dr2_bao",
+                    "branch": "free",
+                    "anchor": "bbn",
+                    "kind": "contours",
+                    "contour_params": {"param_x": "omega_m0", "param_y": "c", "grid_size": bad_gs},
+                }
+            ).encode("utf-8"),
+        )
+        assert st == 400, f"Expected 400 for grid_size={bad_gs!r}, got {st}"
+        assert json.loads(body.decode("utf-8"))["error_type"] == "ValueError"
+
+    for bad_cov in ("..", ".", "../secret.txt", "sub/cov.txt", "sub\\cov.txt"):
+        st, _ct, body = app.handle(
+            "POST",
+            "/cosmo/api/v1/upload",
+            "",
+            json.dumps(
+                {
+                    "filename": "ok.csv",
+                    "content": "z,value,observable\n0.1,70,H_z\n",
+                    "cov_content": "4.0\n",
+                    "cov_filename": bad_cov,
+                }
+            ).encode("utf-8"),
+        )
+        assert st == 400, f"Expected 400 for cov_filename={bad_cov!r}, got {st}"
+        assert json.loads(body.decode("utf-8"))["error_type"] == "ValueError"
+
+
+def test_upload_export_script_preserves_loader_kwargs_and_runs_standalone(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    app = WorkbenchApp(base_prefix="/cosmo")
+    csv_text = "redshift,obs_h\n0.1,70.5\n0.5,89.0\n1.0,120.0\n"
+    cov_text = "9.0 0.5 0.0\n0.5 20.25 0.5\n0.0 0.5 36.0\n"
+    col_map = {"z": "redshift", "value": "obs_h"}
+
+    st, _ct, body = app.handle(
+        "POST",
+        "/cosmo/api/v1/upload",
+        "",
+        json.dumps(
+            {
+                "filename": "my_cc.csv",
+                "name": "My CC",
+                "content": csv_text,
+                "observable": "H_z",
+                "column_map": col_map,
+                "cov_content": cov_text,
+                "cov_filename": "my_cov.txt",
+            }
+        ).encode("utf-8"),
+    )
+    assert st == 200
+    up = json.loads(body.decode("utf-8"))
+
+    st, _ct, body = app.handle(
+        "POST",
+        "/cosmo/api/v1/fit",
+        "",
+        json.dumps({"upload_id": up["upload_id"], "branch": "theory-planck"}).encode("utf-8"),
+    )
+    assert st == 200
+    ui_chi2 = json.loads(body.decode("utf-8"))["primary"]["chi2"]
+
+    st, _ct, body = app.handle(
+        "POST",
+        "/cosmo/api/v1/export-script",
+        "",
+        json.dumps({"upload_id": up["upload_id"], "branch": "theory-planck"}).encode("utf-8"),
+    )
+    assert st == 200
+    script = json.loads(body.decode("utf-8"))["script"]
+    assert "cov_path='my_cov.txt'" in script
+    assert "observable='H_z'" in script
+    assert "column_map=" in script
+    assert "alongside this script" in script
+
+    (tmp_path / "my_cc.csv").write_text(csv_text, encoding="utf-8")
+    (tmp_path / "my_cov.txt").write_text(cov_text, encoding="utf-8")
+    script_path = tmp_path / "repro.py"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(script_path)],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    out = json.loads(proc.stdout)
+    assert out["primary"]["chi2"] == pytest.approx(ui_chi2, abs=1e-10)
+
+
+def test_ui_plot_cmb_anchor_uses_augmented_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ihd_cosmo.ui.server as server_mod
+    from ihd_cosmo.plotting import _extract_gaussian_bundle
+
+    captured: dict[str, Any] = {}
+    orig_render = server_mod.render_plot
+
+    def spy_render(kind: str, fit_result: Any, dataset: Any, **kwargs: Any) -> Any:
+        bundle, _ = _extract_gaussian_bundle(fit_result, dataset)
+        assert bundle is not None
+        captured["n_points"] = int(bundle["z"].shape[0])
+        captured["chi2_sum"] = float(np.sum(bundle["whitened_pulls"] ** 2))
+        return orig_render(kind, fit_result, dataset, **kwargs)
+
+    monkeypatch.setattr(server_mod, "render_plot", spy_render)
+    app = WorkbenchApp(base_prefix="/cosmo")
+    payload = {
+        "builtin": "desi_dr2_bao",
+        "branch": "theory-planck",
+        "anchor": "cmb",
+    }
+    st, _ct, body = app.handle("POST", "/cosmo/api/v1/fit", "", json.dumps(payload).encode("utf-8"))
+    assert st == 200
+    fit_chi2 = json.loads(body.decode("utf-8"))["primary"]["chi2"]
+
+    plot_payload = {**payload, "kind": "pulls", "theme": "dark", "format": "svg"}
+    st, _ct, body = app.handle("POST", "/cosmo/api/v1/plot", "", json.dumps(plot_payload).encode("utf-8"))
+    assert st == 200
+    assert captured["n_points"] == 16
+    assert captured["chi2_sum"] == pytest.approx(fit_chi2, abs=1e-10)

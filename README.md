@@ -89,6 +89,13 @@ report = run_verification(suite="core")
 print(report.overall_status)
 ```
 
+> **Note on SN Ia catalogs (`IHD-CAL-022`):** The `core` verification suite
+> includes `IHD-CAL-022-SN-OFFSET`, which verifies exact distance-modulus offset
+> profiling and correlated residual binning on `theory-planck` across
+> `z = 0.05..2.087` against the analytic reference. Full
+> multi-thousand-lightcurve Pantheon+, Union3, and DES-SN5YR catalogs are
+> fetched externally rather than bundled inside this lightweight package.
+
 ## CLI (`ihd-cosmo`)
 
 ```bash

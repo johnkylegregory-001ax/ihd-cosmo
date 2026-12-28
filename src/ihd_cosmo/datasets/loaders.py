@@ -219,10 +219,11 @@ def load_csv(
     if reader.fieldnames is None:
         raise ValueError(f"Tabular file '{fpath}' is missing a header row.")
 
-    columns: dict[str, list[str]] = {col.strip(): [] for col in reader.fieldnames if col is not None}
+    header_pairs = [(col, col.strip()) for col in reader.fieldnames if col is not None]
+    columns: dict[str, list[str]] = {clean: [] for _, clean in header_pairs}
     for row in reader:
-        for col in columns:
-            columns[col].append(row[col])
+        for raw_col, clean_col in header_pairs:
+            columns[clean_col].append(row[raw_col])
 
     return _table_to_gaussian_dataset(
         columns,
@@ -246,8 +247,17 @@ def load_fits(
     name: str | None = None,
 ) -> GaussianDataset:
     """Load an Astropy FITS table HDU into a :class:`GaussianDataset`."""
+    from astropy.io import fits
+
     fpath = Path(path)
-    table = Table.read(fpath, format="fits", hdu=hdu)
+    hdu_idx = int(hdu)
+    with fits.open(fpath) as hdul:
+        n_hdus = len(hdul)
+        if hdu_idx < 0 or hdu_idx >= n_hdus:
+            raise ValueError(
+                f"FITS HDU index {hdu_idx} out of range for '{fpath}' (valid range: 0..{n_hdus - 1})."
+            )
+    table = Table.read(fpath, format="fits", hdu=hdu_idx)
     columns = {col: np.asarray(table[col]) for col in table.colnames}
     return _table_to_gaussian_dataset(
         columns,
@@ -257,7 +267,7 @@ def load_fits(
         observable=observable,
         name=name,
         sha256=compute_file_sha256(fpath),
-        extra_metadata={"source_path": str(fpath), "hdu": int(hdu)},
+        extra_metadata={"source_path": str(fpath), "hdu": hdu_idx},
     )
 
 
@@ -530,7 +540,7 @@ def _load_ihd_20obj_fixture(name: str, fpath: Path) -> GaussianDataset:
         values=np.asarray(h_after, dtype=float),
         cov=np.eye(n, dtype=float),
         sha256=compute_file_sha256(fpath),
-        citation="IHD internal calibration table (20-object residuals)",
+        citation="IHD Rev 16.1/16.3 public calibration series (20-object residuals)",
         warnings=[
             "Unit-variance placeholder covariance: ihd_20obj_residuals.csv provides "
             "diagnostic residuals without published uncertainties; do not interpret chi2 statistically."

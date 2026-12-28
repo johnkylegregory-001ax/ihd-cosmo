@@ -372,3 +372,99 @@ def test_contour_rejects_fixed_and_closure_branches_and_stamps_legacy_comparison
     res_leg = fit_dataset(spec_leg, desi)
     assert res_leg.provenance["audit_stamp"] == AUDIT_STAMP_LEGACY
     assert res_leg.provenance["L_is_legacy"] is True
+
+
+def test_fixed_and_closure_rd_parity_under_bbn_and_cmb_anchors():
+    from ihd_cosmo.analysis.fitter import BBN_OMEGA_B_MEAN, augment_dataset_for_spec
+    from ihd_cosmo.analysis.likelihood import evaluate_likelihood
+    from ihd_cosmo.physics.camb_backend import camb_background, is_camb_available
+
+    desi = load_builtin("desi_dr2_bao")
+
+    # 1. THEORY_PLANCK + anchor='bbn' reports exact EH98 r_d used for chi2 (not preset.r_d)
+    spec_bbn = MatchSpec(
+        dataset_name="desi_dr2_bao",
+        branch=Branch.THEORY_PLANCK,
+        anchor="bbn",
+    )
+    res_bbn = fit_dataset(spec_bbn, desi)
+    m_tp = build_model(Branch.THEORY_PLANCK)
+    expected_rd_eh98 = sound_horizon_eh98(BBN_OMEGA_B_MEAN, m_tp.omega_m0, m_tp.H0 / 100.0)
+    assert res_bbn.primary.params["r_d"] == pytest.approx(expected_rd_eh98, rel=1e-12)
+    assert res_bbn.primary.params["omega_b"] == pytest.approx(BBN_OMEGA_B_MEAN, rel=1e-12)
+    ev_bbn = evaluate_likelihood(
+        m_tp,
+        desi,
+        profile_nuisance=False,
+        r_d=res_bbn.primary.params["r_d"],
+        omega_b=res_bbn.primary.params["omega_b"],
+    )
+    assert res_bbn.primary.chi2 == pytest.approx(ev_bbn.chi2, abs=1e-12)
+
+    # 2. All fixed/closure branches under anchor='cmb' evaluate r_d like-for-like (no A_bao profiling)
+    spec_cmb = MatchSpec(
+        dataset_name="desi_dr2_bao",
+        branch=Branch.THEORY_PLANCK,
+        compare=(Branch.FROZEN, Branch.THEORY_REGISTERED, Branch.THEORY_CLOSURE, Branch.FREE, Branch.LCDM),
+        anchor="cmb",
+        profile_nuisance=True,
+    )
+    eff_cmb, _ = augment_dataset_for_spec(spec_cmb, desi)
+    res_cmb = fit_dataset(spec_cmb, desi)
+    for key, summary in [(Branch.THEORY_PLANCK.value, res_cmb.primary), *res_cmb.comparisons.items()]:
+        assert "A_bao" not in summary.profiled_nuisances, f"{key} silently profiled A_bao under anchor='cmb'"
+        assert summary.params["r_d"] is not None
+        assert summary.params["omega_b"] is not None
+        wb = float(summary.params["omega_b"])
+        rd = float(summary.params["r_d"])
+        m_s = summary._model
+        assert m_s is not None
+        assert rd == pytest.approx(sound_horizon_eh98(wb, m_s.omega_m0, m_s.H0 / 100.0), rel=1e-12)
+        ev_s = evaluate_likelihood(m_s, eff_cmb, profile_nuisance=False, r_d=rd, omega_b=wb)
+        assert summary.chi2 == pytest.approx(ev_s.chi2, abs=1e-12)
+
+    # 3. anchor='bbn' with explicit fixed_omega_b skips bbn_omega_b_prior penalty & prior point
+    spec_fix_wb = MatchSpec(
+        dataset_name="desi_dr2_bao",
+        branch=Branch.FREE,
+        anchor="bbn",
+        fixed_omega_b=0.0235,
+    )
+    res_fix_wb = fit_dataset(spec_fix_wb, desi)
+    assert "bbn_omega_b_prior" not in res_fix_wb.primary.per_probe_chi2
+    assert res_fix_wb.primary.n_data == desi.n_data
+    ev_fix_wb = evaluate_likelihood(
+        res_fix_wb.primary._model,
+        desi,
+        profile_nuisance=False,
+        r_d=res_fix_wb.primary.params["r_d"],
+        omega_b=0.0235,
+    )
+    assert res_fix_wb.primary.chi2 == pytest.approx(ev_fix_wb.chi2, abs=1e-12)
+
+    # 4. CAMB backend reports exact CAMB r_drag used (not preset.r_d) when available
+    if is_camb_available():
+        spec_camb = MatchSpec(
+            dataset_name="desi_dr2_bao",
+            branch=Branch.THEORY_PLANCK,
+            anchor="bbn",
+            backend="camb-background",
+        )
+        res_camb = fit_dataset(spec_camb, desi)
+        h = m_tp.H0 / 100.0
+        oc = m_tp.omega_m0 * h * h - BBN_OMEGA_B_MEAN - (0.06 / 93.14)
+        rd_camb = camb_background(m_tp, omega_b=BBN_OMEGA_B_MEAN, omega_c=oc).r_drag
+        assert res_camb.primary.params["r_d"] == pytest.approx(rd_camb, rel=1e-12)
+
+
+def test_open_gates_canonical_parity_across_model_explain_and_fit():
+    from ihd_cosmo.constants import IHD_OPEN_GATES
+    from ihd_cosmo.explain import explain
+
+    desi = load_builtin("desi_dr2_bao")
+    for branch in Branch:
+        expected = list(IHD_OPEN_GATES) if branch not in (Branch.LCDM, Branch.W0WA) else []
+        assert build_model(branch).provenance()["open_gates"] == expected
+        assert list(explain(branch.value).open_gates) == expected
+        fit_res = fit_dataset(MatchSpec(dataset_name="desi_dr2_bao", branch=branch), desi)
+        assert fit_res.provenance["open_gates"] == expected

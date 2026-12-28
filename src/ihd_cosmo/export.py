@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -20,10 +22,26 @@ from ihd_cosmo.physics.camb_backend import ihd_w_of_a_table
 from ihd_cosmo.physics.observables import BackgroundModel
 
 
+def _extra_loader_kwargs(
+    *,
+    observable: str | None = None,
+    column_map: Mapping[str, str] | None = None,
+) -> str:
+    lines: list[str] = []
+    if observable is not None:
+        lines.append(f"        observable={observable!r},\n")
+    if column_map:
+        lines.append(f"        column_map={dict(column_map)!r},\n")
+    return "".join(lines)
+
+
 def _dataset_loader_snippet(
     spec: MatchSpec,
     data_path: str | None,
     cov_path: str | None,
+    *,
+    observable: str | None = None,
+    column_map: Mapping[str, str] | None = None,
 ) -> tuple[str, str]:
     if data_path is None:
         return (
@@ -36,14 +54,22 @@ def _dataset_loader_snippet(
             ),
         )
 
+    rel_note = (
+        "    # Place the uploaded data file(s) alongside this script (or update the path(s) below).\n"
+        if not Path(data_path).is_absolute()
+        else ""
+    )
+    extra_kw = _extra_loader_kwargs(observable=observable, column_map=column_map)
     suffix = Path(data_path).suffix.lower()
     if suffix in {".fits", ".fit", ".fts"}:
         return (
             "from ihd_cosmo.datasets.loaders import load_fits",
             (
+                f"{rel_note}"
                 f"    dataset = load_fits(\n"
                 f"        {data_path!r},\n"
                 f"        cov_path={cov_path!r},\n"
+                f"{extra_kw}"
                 f"        name={spec.dataset_name!r},\n"
                 f"    )"
             ),
@@ -52,9 +78,11 @@ def _dataset_loader_snippet(
         return (
             "from ihd_cosmo.datasets.loaders import load_parquet",
             (
+                f"{rel_note}"
                 f"    dataset = load_parquet(\n"
                 f"        {data_path!r},\n"
                 f"        cov_path={cov_path!r},\n"
+                f"{extra_kw}"
                 f"        name={spec.dataset_name!r},\n"
                 f"    )"
             ),
@@ -63,6 +91,7 @@ def _dataset_loader_snippet(
         return (
             "from ihd_cosmo.datasets.loaders import load_tabulated_grid",
             (
+                f"{rel_note}"
                 f"    dataset = load_tabulated_grid(\n"
                 f"        {data_path!r},\n"
                 f"        name={spec.dataset_name!r},\n"
@@ -73,6 +102,7 @@ def _dataset_loader_snippet(
         return (
             "from ihd_cosmo.datasets.loaders import load_desi_bao",
             (
+                f"{rel_note}"
                 f"    dataset = load_desi_bao(\n"
                 f"        {data_path!r},\n"
                 f"        {cov_path!r},\n"
@@ -84,6 +114,7 @@ def _dataset_loader_snippet(
         return (
             "from ihd_cosmo.datasets.loaders import load_tabulated_grid",
             (
+                f"{rel_note}"
                 f"    dataset = load_tabulated_grid(\n"
                 f"        {data_path!r},\n"
                 f"        name={spec.dataset_name!r},\n"
@@ -93,9 +124,11 @@ def _dataset_loader_snippet(
     return (
         "from ihd_cosmo.datasets.loaders import load_csv",
         (
+            f"{rel_note}"
             f"    dataset = load_csv(\n"
             f"        {data_path!r},\n"
             f"        cov_path={cov_path!r},\n"
+            f"{extra_kw}"
             f"        name={spec.dataset_name!r},\n"
             f"    )"
         ),
@@ -107,11 +140,19 @@ def export_python_script(
     *,
     data_path: str | None = None,
     cov_path: str | None = None,
+    observable: str | None = None,
+    column_map: Mapping[str, str] | None = None,
 ) -> str:
     """Emit a clean standalone Python script that reproduces ``fit_dataset(spec, dataset)``."""
     eff_data_path = data_path if data_path is not None else spec.data_path
     eff_cov_path = cov_path if cov_path is not None else spec.cov_path
-    loader_import, loader_call = _dataset_loader_snippet(spec, eff_data_path, eff_cov_path)
+    loader_import, loader_call = _dataset_loader_snippet(
+        spec,
+        eff_data_path,
+        eff_cov_path,
+        observable=observable,
+        column_map=column_map,
+    )
 
     compare_expr = (
         "(" + ", ".join(f"Branch.{b.name}" for b in spec.compare) + ("," if len(spec.compare) == 1 else "") + ")"
@@ -192,11 +233,17 @@ def export_camb_ppf_table(
         is_legacy = bool(model.legacy_audit or model._is_legacy_band)
         if is_legacy:
             header_lines.append(f"WARNING: {AUDIT_STAMP_LEGACY}")
+        if not is_legacy and math.isclose(model.L, L_HBAR, rel_tol=1e-12):
+            band_label = "L_hbar"
+        elif math.isclose(model.L, L_OLD, rel_tol=1e-6):
+            band_label = "L_old"
+        else:
+            band_label = "band_constant"
         header_lines.extend(
             [
                 f"ihd-cosmo CAMB DarkEnergyPPF w(a) table ({type(model).__name__})",
                 f"branch={model.branch.value}",
-                f"L_hbar={model.L:.12g}",
+                f"{band_label}={model.L:.12g}",
                 f"alpha_I={model.alpha_I:.12g}",
                 f"c={model.c:.12g}",
                 f"omega_m0={model.omega_m0:.12g}",
@@ -390,7 +437,17 @@ def export_cobaya_starter(spec: MatchSpec, out_dir: Path | str) -> dict[str, Pat
         f"    omega_r0: float = {spec.omega_r0!r}\n"
         f"\n"
         f"    def get_can_provide_params(self) -> list[str]:\n"
-        f"        return ['omega_m0', 'alpha_I', 'c']\n"
+        f"        b = Branch(self.branch)\n"
+        f"        if b is Branch.FREE:\n"
+        f"            return ['alpha_I', 'c']\n"
+        f"        if b in (\n"
+        f"            Branch.FROZEN,\n"
+        f"            Branch.THEORY_PLANCK,\n"
+        f"            Branch.THEORY_REGISTERED,\n"
+        f"            Branch.THEORY_CLOSURE,\n"
+        f"        ):\n"
+        f"            return ['omega_m0', 'alpha_I', 'c']\n"
+        f"        return []\n"
         f"\n"
         f"    def get_requirements(self) -> dict[str, Any]:\n"
         f"        b = Branch(self.branch)\n"
@@ -432,7 +489,14 @@ def export_cobaya_starter(spec: MatchSpec, out_dir: Path | str) -> dict[str, Pat
         f"            )\n"
         f"        state['model'] = model\n"
         f"        if want_derived:\n"
-        f"            derived: dict[str, float] = {{'omega_m0': float(model.omega_m0)}}\n"
+        f"            derived: dict[str, float] = {{}}\n"
+        f"            if b in (\n"
+        f"                Branch.FROZEN,\n"
+        f"                Branch.THEORY_PLANCK,\n"
+        f"                Branch.THEORY_REGISTERED,\n"
+        f"                Branch.THEORY_CLOSURE,\n"
+        f"            ):\n"
+        f"                derived['omega_m0'] = float(model.omega_m0)\n"
         f"            if isinstance(model, IHDModel):\n"
         f"                derived['alpha_I'] = float(model.alpha_I)\n"
         f"                derived['c'] = float(model.c)\n"

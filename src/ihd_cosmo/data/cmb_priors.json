@@ -75,6 +75,6 @@
     ],
     "citation": "DESI Collaboration (2025), DESI DR2 Results II, Appendix A, eqs. A1-A2",
     "doi_or_arxiv": "arXiv:2503.14738",
-    "notes": "Exact values copied from analysis/desi/de_fit.py (CMB_MEAN, CMB_ICOV^-1)."
+    "notes": "DESI Collaboration (2025), arXiv:2503.14738, Appendix A, eqs. A1-A2 (compressed CMB mean vector and inverse-covariance prior)."
   }
 }

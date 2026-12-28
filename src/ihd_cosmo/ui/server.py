@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import csv
+import html
 import io
 import json
 import math
@@ -26,7 +27,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import ihd_cosmo
-from ihd_cosmo.analysis.fitter import MatchSpec, ScaleAnchorError, fit_dataset, profile_contour_2d
+from ihd_cosmo.analysis.fitter import (
+    MatchSpec,
+    ScaleAnchorError,
+    augment_dataset_for_spec,
+    fit_dataset,
+    profile_contour_2d,
+)
 from ihd_cosmo.constants import L_HBAR, OMEGA_R_DEFAULT, Branch
 from ihd_cosmo.datasets.loaders import (
     list_builtins,
@@ -71,6 +78,7 @@ _PLOT_FORMATS: dict[str, str] = {
     "pdf": "application/pdf",
 }
 _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SAFE_PREFIX_RE = re.compile(r"^/[A-Za-z0-9._~/-]*$")
 _DOMAIN_ERRORS = (
     ScaleAnchorError,
     CovarianceError,
@@ -90,21 +98,29 @@ class _UploadedEntry:
     name: str
     dataset: Dataset
     columns: list[str] = field(default_factory=list)
+    observable: str | None = None
+    column_map: dict[str, str] | None = None
+    cov_filename: str | None = None
 
 
 def normalize_prefix(base_prefix: str) -> str:
     """Normalize a URL mount prefix to ``''`` or ``'/segment'`` without trailing slash."""
-    raw = (base_prefix or "").strip()
+    orig = base_prefix or ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in orig):
+        raise ValueError(f"Invalid control character in base_prefix {base_prefix!r}.")
+    raw = orig.strip()
     if raw in ("", "/"):
         return ""
-    if any(ch in raw for ch in ("?", "#", "\\", "\x00")):
-        raise ValueError(f"Invalid base_prefix {base_prefix!r}.")
-    if ".." in raw.split("/"):
-        raise ValueError(f"base_prefix must not contain '..': {base_prefix!r}.")
     if not raw.startswith("/"):
         raw = "/" + raw
     raw = raw.rstrip("/")
-    return "" if raw == "/" else raw
+    if raw in ("", "/"):
+        return ""
+    if not _SAFE_PREFIX_RE.fullmatch(raw) or "//" in raw:
+        raise ValueError(f"Invalid base_prefix {base_prefix!r}.")
+    if ".." in raw.split("/"):
+        raise ValueError(f"base_prefix must not contain '..': {base_prefix!r}.")
+    return raw
 
 
 def _sanitize_json(obj: Any) -> Any:
@@ -305,11 +321,12 @@ class WorkbenchApp:
         index_path = self.static_dir / "index.html"
         if not index_path.is_file():
             return _error_response(404, "index.html not found.", "NotFoundError")
-        html = index_path.read_text(encoding="utf-8")
+        page_html = index_path.read_text(encoding="utf-8")
+        safe_attr_prefix = html.escape(self.base_prefix, quote=True)
         safe_js_prefix = json.dumps(self.base_prefix).replace("</", "<\\/")
-        html = html.replace("__IHD_COSMO_BASE__", self.base_prefix)
-        html = html.replace("__IHD_COSMO_BASE_JSON__", safe_js_prefix)
-        return 200, "text/html; charset=utf-8", html.encode("utf-8")
+        page_html = page_html.replace("__IHD_COSMO_BASE_JSON__", safe_js_prefix)
+        page_html = page_html.replace("__IHD_COSMO_BASE__", safe_attr_prefix)
+        return 200, "text/html; charset=utf-8", page_html.encode("utf-8")
 
     def _serve_static(self, raw_rel: str) -> tuple[int, str, bytes]:
         decoded = urllib.parse.unquote(raw_rel)
@@ -418,7 +435,16 @@ class WorkbenchApp:
             raise ValueError("Upload payload must include 'content' or 'content_base64'.")
 
         cov_content = payload.get("cov_content")
-        cov_filename = Path(str(payload.get("cov_filename") or "cov.txt")).name or "cov.txt"
+        raw_cov_filename = payload.get("cov_filename")
+        cov_filename = "cov.txt"
+        has_cov = cov_content is not None and bool(str(cov_content).strip())
+        if raw_cov_filename is not None and str(raw_cov_filename).strip():
+            raw_cf = str(raw_cov_filename).strip()
+            if "/" in raw_cf or "\\" in raw_cf or "\x00" in raw_cf or raw_cf in (".", ".."):
+                raise ValueError(
+                    "Invalid cov_filename; provide a plain filename such as 'cov.txt'."
+                )
+            cov_filename = raw_cf
 
         try:
             with tempfile.TemporaryDirectory(prefix="ihd_cosmo_upload_") as tmpdir:
@@ -426,7 +452,7 @@ class WorkbenchApp:
                 data_file = tmp_root / filename
                 data_file.write_bytes(raw_bytes)
                 cov_file: Path | None = None
-                if cov_content is not None and str(cov_content).strip():
+                if has_cov:
                     cov_file = tmp_root / cov_filename
                     cov_file.write_text(str(cov_content), encoding="utf-8")
 
@@ -478,6 +504,9 @@ class WorkbenchApp:
             name=dataset.name,
             dataset=dataset,
             columns=detected_columns,
+            observable=obs_hint,
+            column_map=dict(column_map) if column_map else None,
+            cov_filename=cov_filename if has_cov else None,
         )
         self._store_upload(entry)
         return _json_response(200, _dataset_summary(entry))
@@ -513,12 +542,14 @@ class WorkbenchApp:
                 None if for_export else load_builtin(dataset_name, allow_blocked_audit=allow_blocked)
             )
             data_path_str: str | None = None
+            cov_path_str: str | None = None
             slug = _safe_slug(dataset_name)
         else:
             entry = self._get_upload(str(upload_id).strip())
             dataset_name = entry.name
             dataset = None if for_export else entry.dataset
             data_path_str = entry.filename if for_export else None
+            cov_path_str = entry.cov_filename if for_export else None
             slug = _safe_slug(entry.name)
 
         spec = MatchSpec(
@@ -530,6 +561,7 @@ class WorkbenchApp:
             profile_nuisance=profile_nuisance,
             legacy_audit=legacy_audit,
             data_path=data_path_str,
+            cov_path=cov_path_str,
             fixed_H0=fixed_h0,
             fixed_r_d=fixed_rd,
             fixed_sigma8_0=fixed_s8,
@@ -567,12 +599,27 @@ class WorkbenchApp:
         if kind == "contours" and isinstance(raw_contour, dict):
             px = str(raw_contour.get("param_x") or "omega_m0")
             py = str(raw_contour.get("param_y") or "c")
-            grid_size = int(raw_contour.get("grid_size") or 13)
+            raw_gs = raw_contour.get("grid_size")
+            if raw_gs is None or raw_gs == "":
+                grid_size = 13
+            else:
+                if isinstance(raw_gs, bool) or (
+                    isinstance(raw_gs, float) and not raw_gs.is_integer()
+                ):
+                    raise ValueError(
+                        "contour_params.grid_size must be an integer between 2 and 41."
+                    )
+                grid_size = int(raw_gs)
+                if grid_size < 2 or grid_size > 41:
+                    raise ValueError(
+                        f"contour_params.grid_size must be between 2 and 41, got {grid_size}."
+                    )
             contour_data = profile_contour_2d(spec, dataset, px, py, grid_size=grid_size)
 
+        eff_dataset, _ = augment_dataset_for_spec(spec, dataset)
         buf = io.BytesIO()
         with _PLOT_LOCK:
-            fig = render_plot(kind, result, dataset, theme=theme, contour_data=contour_data)
+            fig = render_plot(kind, result, eff_dataset, theme=theme, contour_data=contour_data)
             try:
                 facecolor = fig.get_facecolor()
                 fig.savefig(
@@ -611,7 +658,20 @@ class WorkbenchApp:
     def _handle_export_script(self, body: bytes) -> tuple[int, str, bytes]:
         payload = _parse_json_object(body)
         spec, _dataset, slug = self._resolve_spec_and_dataset(payload, for_export=True)
-        script = export_python_script(spec)
+        obs_hint: str | None = None
+        col_map: dict[str, str] | None = None
+        upload_id = payload.get("upload_id")
+        if upload_id:
+            entry = self._get_upload(str(upload_id).strip())
+            obs_hint = entry.observable
+            col_map = entry.column_map
+        script = export_python_script(
+            spec,
+            data_path=spec.data_path,
+            cov_path=spec.cov_path,
+            observable=obs_hint,
+            column_map=col_map,
+        )
         filename = f"reproduce_{slug}_{spec.branch.value}.py"
         return _json_response(200, {"script": script, "filename": filename})
 
@@ -675,7 +735,11 @@ class WorkbenchApp:
         query = str(environ.get("QUERY_STRING") or "")
 
         if self.base_prefix:
-            if not path_info.startswith(self.base_prefix) and script_name.rstrip("/") == self.base_prefix:
+            prefix_match = (
+                path_info == self.base_prefix
+                or path_info.startswith(self.base_prefix + "/")
+            )
+            if not prefix_match and script_name.rstrip("/") == self.base_prefix:
                 full_path = self.base_prefix + (path_info if path_info.startswith("/") else "/" + path_info)
             else:
                 full_path = path_info

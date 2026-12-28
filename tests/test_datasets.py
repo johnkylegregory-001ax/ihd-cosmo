@@ -431,3 +431,32 @@ def test_optional_lakehouse_and_parquet_import_errors_and_mocks(tmp_path, monkey
         "postgresql://localhost/test", "public.obs_table", observable=Observable.H_Z
     )
     assert len(ds_pg.z) == 1 and np.allclose(ds_pg.values, [83.0])
+
+
+def test_csv_whitespace_headers_and_fits_hdu_bounds(tmp_path):
+    csv_ws = tmp_path / "ws.csv"
+    csv_ws.write_text("z, value, sigma\n0.1, 70.0, 2.0\n0.3, 82.0, 3.0\n", encoding="utf-8")
+    ds = load_csv(csv_ws, observable=Observable.H_Z)
+    assert len(ds.z) == 2
+    assert np.allclose(ds.z, [0.1, 0.3])
+    assert np.allclose(ds.values, [70.0, 82.0])
+    assert np.allclose(np.diag(ds.cov), [4.0, 9.0])
+
+    fits_path = tmp_path / "bounds.fits"
+    Table({"z": [0.2], "H_z": [75.0], "sigma": [4.0]}).write(fits_path, format="fits")
+    for bad_hdu in (-1, 5):
+        with pytest.raises(ValueError, match="HDU index"):
+            load_fits(fits_path, hdu=bad_hdu, observable=Observable.H_Z)
+
+
+def test_public_metadata_contains_no_private_repo_paths():
+    forbidden = (
+        "analysis/desi/de_fit.py",
+        "corpus/data/",
+        "internal-ihd-corpus",
+        "internal-ihd-cal-054",
+    )
+    for fname in ("DATA_MANIFEST.json", "cmb_priors.json"):
+        text = (DATA_DIR / fname).read_text(encoding="utf-8")
+        for token in forbidden:
+            assert token not in text, f"Found private metadata token {token!r} in {fname}"

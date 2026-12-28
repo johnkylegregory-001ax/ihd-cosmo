@@ -14,6 +14,7 @@ from ihd_cosmo.analysis.fitter import (
     FitResult,
     MatchSpec,
     ScaleAnchorError,
+    augment_dataset_for_spec,
     fit_dataset,
 )
 from ihd_cosmo.constants import AUDIT_STAMP_LEGACY, L_HBAR, L_OLD, Branch
@@ -31,7 +32,6 @@ from ihd_cosmo.datasets.schema import (
     Dataset,
     GaussianDataset,
     JointDataset,
-    Observable,
 )
 from ihd_cosmo.explain import explain
 from ihd_cosmo.export import (
@@ -48,15 +48,6 @@ _BRANCH_CHOICES: tuple[str, ...] = tuple(b.value for b in Branch)
 _ANCHOR_CHOICES: tuple[str, ...] = ("none", "bbn", "cmb", "cc")
 _BACKEND_CHOICES: tuple[str, ...] = ("pure-python", "camb-background", "camb")
 _PROBE_CHOICES: tuple[str, ...] = ("bao", "sn", "cc", "fs8", "cmb", "grid", "auto")
-_CMB_PRIOR_OBSERVABLES: frozenset[Observable] = frozenset(
-    {
-        Observable.THETA_STAR,
-        Observable.R_CMB,
-        Observable.LA_CMB,
-        Observable.OMEGA_B,
-        Observable.OMEGA_BC,
-    }
-)
 
 
 def _normalize_backend(raw: str) -> str:
@@ -98,26 +89,6 @@ def _load_file_dataset(
             return load_desi_bao(fpath, cov_path, name=name or fpath.stem)
         return load_tabulated_grid(fpath, name=name)
     return load_csv(fpath, cov_path=cov_path, observable=obs_hint, name=name)
-
-
-def _augment_cmb_if_needed(spec: MatchSpec, dataset: Dataset | JointDataset) -> Dataset | JointDataset:
-    if spec.anchor != "cmb":
-        return dataset
-    subs = list(dataset.datasets) if isinstance(dataset, JointDataset) else [dataset]
-    obs: set[Observable] = set()
-    for sub in subs:
-        obs.update(sub.observables)
-    if obs & _CMB_PRIOR_OBSERVABLES:
-        return dataset
-    cmb_ds = load_builtin("cmb_planck_2018")
-    assert isinstance(cmb_ds, GaussianDataset)
-    if isinstance(dataset, JointDataset):
-        if cmb_ds.dataset_id in dataset.dataset_ids:
-            return dataset
-        return JointDataset([*dataset.datasets, cmb_ds])
-    if dataset.dataset_id == cmb_ds.dataset_id:
-        return dataset
-    return JointDataset([dataset, cmb_ds])
 
 
 def _rebuild_model_from_summary(summary_data: dict[str, Any], spec: MatchSpec) -> BackgroundModel:
@@ -217,7 +188,7 @@ def _fit_result_from_dict(raw: dict[str, Any]) -> tuple[FitResult, Dataset | Joi
             allow_blocked_audit=spec.allow_blocked_audit,
         )
 
-    eff_dataset = _augment_cmb_if_needed(spec, dataset)
+    eff_dataset, _ = augment_dataset_for_spec(spec, dataset)
     primary = _summary_from_dict(raw["primary"], spec)
     comparisons = {
         k: _summary_from_dict(v, spec) for k, v in (raw.get("comparisons") or {}).items()
