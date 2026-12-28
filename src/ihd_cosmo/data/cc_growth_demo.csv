@@ -1,0 +1,22 @@
+z,observable,value,sigma,source,note
+0.07,H_z,69.0,19.6,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.09,H_z,72.0,13.0,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.12,H_z,68.6,26.2,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.12,H_z,71.33,4.2,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.2,H_z,72.9,29.6,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.28,H_z,88.8,36.6,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.46,H_z,88.48,12.33,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.47,H_z,89.0,49.6,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.48,H_z,97.0,62.0,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.5,H_z,72.1,34.7,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.65,H_z,93.68,30.22,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.67,H_z,119.45,17.82,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.75,H_z,105.0,10.8,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.83,H_z,108.28,18.13,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.88,H_z,90.0,40.0,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+1.26,H_z,135.0,65.0,arXiv:2609.04746 Table 1 / IHD-CAL-029,Symmetric cosmic chronometer subset
+0.15,fsigma8,0.53,0.16,SDSS (Alam et al. 2021) / IHD-CAL-025,Diagonal demo slice; full SDSS BAO+FS covariance excluded
+0.38,fsigma8,0.4974,0.04509489993336275,SDSS (Alam et al. 2021) / IHD-CAL-025,Diagonal demo slice; full SDSS BAO+FS covariance excluded
+0.51,fsigma8,0.459,0.03772121419042605,SDSS (Alam et al. 2021) / IHD-CAL-025,Diagonal demo slice; full SDSS BAO+FS covariance excluded
+0.698,fsigma8,0.4730038921505922,0.04429021938845522,SDSS (Alam et al. 2021) / IHD-CAL-025,Diagonal demo slice; full SDSS BAO+FS covariance excluded
+1.48,fsigma8,0.462,0.04493962616666943,SDSS (Alam et al. 2021) / IHD-CAL-025,Diagonal demo slice; full SDSS BAO+FS covariance excluded

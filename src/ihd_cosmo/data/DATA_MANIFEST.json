@@ -1,0 +1,170 @@
+{
+  "schema_version": "1.0",
+  "package": "ihd-cosmo",
+  "files": {
+    "desi_dr2_bao_mean.txt": {
+      "builtin_names": [
+        "desi_dr2_bao"
+      ],
+      "kind": "gaussian_bao",
+      "evidence_class": "O",
+      "citation": "DESI Collaboration (2025), DESI DR2 Results II (CobayaSampler/bao_data)",
+      "doi_or_arxiv": "arXiv:2503.14738",
+      "description": "DESI DR2 13-point combined GC BAO mean vector (DV/rd, DM/rd, DH/rd).",
+      "sha256": "9ac154ab583ce759c0f7eef3c978c7c70a6ead2d18774caceadf1a350a640585",
+      "size_bytes": 472
+    },
+    "desi_dr2_bao_cov.txt": {
+      "builtin_names": [
+        "desi_dr2_bao"
+      ],
+      "kind": "gaussian_bao_cov",
+      "evidence_class": "O",
+      "citation": "DESI Collaboration (2025), DESI DR2 Results II (CobayaSampler/bao_data)",
+      "doi_or_arxiv": "arXiv:2503.14738",
+      "description": "DESI DR2 13x13 BAO covariance matrix matching desi_dr2_bao_mean.txt.",
+      "sha256": "252a143274c8a07c78694c119617d36594f6d7965d00319ca611c6ffb886e509",
+      "size_bytes": 2547
+    },
+    "sdss_dr16_grid_fixture.json": {
+      "builtin_names": [
+        "sdss_dr16_grid"
+      ],
+      "kind": "tabulated_grid",
+      "evidence_class": "N",
+      "citation": "Ross et al. (2015), MNRAS 449, 835; IHD-CAL-017_BAO.py range convention",
+      "doi_or_arxiv": "arXiv:1409.3242 / 10.1093/mnras/stv154",
+      "description": "Compact 1D MGS-like DV_over_rd Gaussian-approximated delta-chi2 grid fixture centered at 4.4657 +/- 0.1681.",
+      "sha256": "a2e0ec773713a05169edaca082d47357286728f9003628ca71842837b55503ef",
+      "size_bytes": 2197
+    },
+    "ihd_20obj_residuals.csv": {
+      "builtin_names": [
+        "ihd_20obj_residuals"
+      ],
+      "kind": "diagnostic_csv",
+      "evidence_class": "N",
+      "citation": "IHD internal calibration table (corpus/data/IHD_internal_calibration_object_residuals.csv)",
+      "doi_or_arxiv": "internal-ihd-corpus",
+      "description": "20-object redshift residual comparison table (z=0.0778 to 3.911); no published uncertainties (diagnostic only).",
+      "sha256": "1bb71e5ed602e2c5f2ce921e39de4e9bea4c7b6287fe1da9d5b2fe0f71e1d553",
+      "size_bytes": 2083
+    },
+    "euclid_2027_blind.json": {
+      "builtin_names": [
+        "euclid_2027_blind"
+      ],
+      "kind": "forecast_gaussian",
+      "evidence_class": "N",
+      "citation": "IHD-CAL-054 (2026-12-25), Euclid 2027 blind forecast",
+      "doi_or_arxiv": "internal-ihd-cal-054",
+      "description": "Pre-registered Euclid 2027 blind forecast (4 bins, DM/rd, DH/rd, fsigma8, full_survey 14000 deg^2 & first_release 1900 deg^2).",
+      "sha256": "b7ea115d22d232cbbf3a54ce4a0b92087e0d570952c4abec9e69e529d5859867",
+      "size_bytes": 7023
+    },
+    "cmb_priors.json": {
+      "builtin_names": [
+        "cmb_planck_2018",
+        "cmb_desi_app_a"
+      ],
+      "kind": "gaussian_cmb_priors",
+      "evidence_class": "O",
+      "citation": "Chen, Huang & Wang (2019), JCAP 02 (2019) 028; DESI Collaboration (2025) Appendix A eqs. A1-A2",
+      "doi_or_arxiv": "arXiv:1808.05724 / 10.1088/1475-7516/2019/02/028; arXiv:2503.14738",
+      "description": "Compressed CMB distance priors for Planck 2018 (R, l_A, omega_b) and DESI DR2 Appendix A (theta_*, omega_b, omega_bc).",
+      "sha256": "a7a0a5a1de89b0bcaabad3611a1bcdeccc69db2ad6db5710f99d1a525b3e9fa4",
+      "size_bytes": 1724
+    },
+    "cc_growth_demo.csv": {
+      "builtin_names": [
+        "cc_growth_demo"
+      ],
+      "kind": "gaussian_csv",
+      "evidence_class": "O",
+      "citation": "arXiv:2609.04746 Table 1 (IHD-CAL-029); SDSS Alam et al. (2021) (IHD-CAL-025)",
+      "doi_or_arxiv": "arXiv:2609.04746; arXiv:2007.08991 / 10.1103/PhysRevD.103.083533",
+      "description": "Demo CSV of 16 symmetric-error cosmic chronometer H(z) points and 5 symmetric-error SDSS fsigma8 points (diagonal covariance).",
+      "sha256": "a4e9334a1c42fe884aabb9840f87be5cd9ea1a2c499e0d4f0a8a47e6fc8420c5",
+      "size_bytes": 2247
+    }
+  },
+  "builtins": [
+    {
+      "name": "desi_dr2_bao",
+      "kind": "GaussianDataset",
+      "files": [
+        "desi_dr2_bao_mean.txt",
+        "desi_dr2_bao_cov.txt"
+      ],
+      "evidence_class": "O",
+      "citation": "DESI Collaboration (2025), DESI DR2 Results II (CobayaSampler/bao_data)",
+      "description": "DESI DR2 13-point combined GC BAO mean vector (DV/rd, DM/rd, DH/rd)."
+    },
+    {
+      "name": "sdss_dr16_grid",
+      "kind": "TabulatedGridDataset",
+      "files": [
+        "sdss_dr16_grid_fixture.json"
+      ],
+      "evidence_class": "N",
+      "citation": "Ross et al. (2015), MNRAS 449, 835; IHD-CAL-017_BAO.py range convention",
+      "description": "Compact 1D MGS-like DV_over_rd Gaussian-approximated delta-chi2 grid fixture centered at 4.4657 +/- 0.1681."
+    },
+    {
+      "name": "euclid_2027_blind",
+      "kind": "GaussianDataset",
+      "files": [
+        "euclid_2027_blind.json"
+      ],
+      "evidence_class": "N",
+      "citation": "IHD-CAL-054 (2026-12-25), Euclid 2027 blind forecast",
+      "description": "Pre-registered Euclid 2027 blind forecast (4 bins, DM/rd, DH/rd, fsigma8, full_survey 14000 deg^2 & first_release 1900 deg^2)."
+    },
+    {
+      "name": "cmb_planck_2018",
+      "kind": "GaussianDataset",
+      "files": [
+        "cmb_priors.json"
+      ],
+      "evidence_class": "O",
+      "citation": "Chen, Huang & Wang (2019), JCAP 02 (2019) 028 (Planck 2018 TT,TE,EE+lowE)",
+      "description": "Compressed CMB distance priors (R, l_A, omega_b); correlation matrix [[1.00,0.46,-0.66],[0.46,1.00,-0.33],[-0.66,-0.33,1.00]] scaled by sigma=(0.0046, 0.090, 0.00015)."
+    },
+    {
+      "name": "cmb_desi_app_a",
+      "kind": "GaussianDataset",
+      "files": [
+        "cmb_priors.json"
+      ],
+      "evidence_class": "O",
+      "citation": "DESI Collaboration (2025), DESI DR2 Results II, Appendix A, eqs. A1-A2",
+      "description": "Exact values copied from analysis/desi/de_fit.py (CMB_MEAN, CMB_ICOV^-1)."
+    },
+    {
+      "name": "ihd_20obj_residuals",
+      "kind": "GaussianDataset",
+      "files": [
+        "ihd_20obj_residuals.csv"
+      ],
+      "evidence_class": "N",
+      "citation": "IHD internal calibration table (corpus/data/IHD_internal_calibration_object_residuals.csv)",
+      "description": "20-object redshift residual comparison table (z=0.0778 to 3.911); no published uncertainties (diagnostic only)."
+    },
+    {
+      "name": "cc_growth_demo",
+      "kind": "GaussianDataset",
+      "files": [
+        "cc_growth_demo.csv"
+      ],
+      "evidence_class": "O",
+      "citation": "arXiv:2609.04746 Table 1 (IHD-CAL-029); SDSS Alam et al. (2021) (IHD-CAL-025)",
+      "description": "Demo CSV of 16 symmetric-error cosmic chronometer H(z) points and 5 symmetric-error SDSS fsigma8 points (diagonal covariance)."
+    }
+  ],
+  "blocked_datasets": {
+    "spt3g_d1_kk_v3.0.1": {
+      "status": "blocked",
+      "reason": "SPT-3G D1 kappa-kappa lensing likelihood v3.0.1 remains closed until release 3.1.0 is validated."
+    }
+  }
+}

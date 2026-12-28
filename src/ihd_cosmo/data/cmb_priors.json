@@ -1,0 +1,80 @@
+{
+  "cmb_planck_2018": {
+    "name": "cmb_planck_2018",
+    "dataset_id": "cmb_planck_2018",
+    "z": [
+      1089.92,
+      1089.92,
+      1089.92
+    ],
+    "observables": [
+      "R_CMB",
+      "l_A_CMB",
+      "omega_b"
+    ],
+    "values": [
+      1.7502,
+      301.471,
+      0.02236
+    ],
+    "cov": [
+      [
+        2.116e-05,
+        0.00019044,
+        -4.554e-07
+      ],
+      [
+        0.00019044,
+        0.0081,
+        -4.455e-06
+      ],
+      [
+        -4.554e-07,
+        -4.455e-06,
+        2.2499999999999996e-08
+      ]
+    ],
+    "citation": "Chen, Huang & Wang (2019), JCAP 02 (2019) 028 (Planck 2018 TT,TE,EE+lowE)",
+    "doi_or_arxiv": "arXiv:1808.05724 / 10.1088/1475-7516/2019/02/028",
+    "notes": "Compressed CMB distance priors (R, l_A, omega_b); correlation matrix [[1.00,0.46,-0.66],[0.46,1.00,-0.33],[-0.66,-0.33,1.00]] scaled by sigma=(0.0046, 0.090, 0.00015)."
+  },
+  "cmb_desi_app_a": {
+    "name": "cmb_desi_app_a",
+    "dataset_id": "cmb_desi_app_a",
+    "z": [
+      1089.92,
+      1089.92,
+      1089.92
+    ],
+    "observables": [
+      "theta_star",
+      "omega_b",
+      "omega_bc"
+    ],
+    "values": [
+      0.01041,
+      0.02223,
+      0.14208
+    ],
+    "cov": [
+      [
+        6.621e-12,
+        1.2444e-10,
+        -1.1929e-09
+      ],
+      [
+        1.2444e-10,
+        2.1344000000000002e-08,
+        -9.400100000000001e-08
+      ],
+      [
+        -1.1929e-09,
+        -9.400100000000001e-08,
+        1.4884000000000002e-06
+      ]
+    ],
+    "citation": "DESI Collaboration (2025), DESI DR2 Results II, Appendix A, eqs. A1-A2",
+    "doi_or_arxiv": "arXiv:2503.14738",
+    "notes": "Exact values copied from analysis/desi/de_fit.py (CMB_MEAN, CMB_ICOV^-1)."
+  }
+}
