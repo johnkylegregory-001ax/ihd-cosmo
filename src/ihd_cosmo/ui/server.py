@@ -497,6 +497,15 @@ class WorkbenchApp:
             extra = {"columns": detected_columns} if detected_columns else None
             return _error_response(400, str(exc), type(exc).__name__, extra=extra)
 
+        raw_extra_warnings = payload.get("extra_warnings")
+        if raw_extra_warnings is not None:
+            if not isinstance(raw_extra_warnings, list):
+                raise ValueError("'extra_warnings' must be a list of strings.")
+            for item in raw_extra_warnings:
+                msg = str(item or "").strip()
+                if msg and msg not in dataset.warnings:
+                    dataset.warnings.append(msg)
+
         upload_id = uuid.uuid4().hex[:12]
         entry = _UploadedEntry(
             upload_id=upload_id,

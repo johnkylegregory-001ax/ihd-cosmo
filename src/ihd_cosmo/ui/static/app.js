@@ -908,6 +908,7 @@
 
     window.addEventListener("message", async (event) => {
       if (event.origin !== window.location.origin) return;
+      if (event.source !== window.parent) return;
       const msg = event.data;
       if (!msg || typeof msg !== "object" || msg.type !== "ihd-cosmo:load-upload") return;
       const uploadId = typeof msg.upload_id === "string" ? msg.upload_id.trim() : "";
@@ -957,5 +958,8 @@
     loadHealth();
     loadExplain();
     loadBuiltins();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "ihd-cosmo:ready" }, window.location.origin);
+    }
   });
 })();

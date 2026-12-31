@@ -613,6 +613,41 @@ def test_app_js_same_origin_postmessage_handoff_hook() -> None:
         Path(__file__).resolve().parents[1] / "src/ihd_cosmo/ui/static/app.js"
     ).read_text(encoding="utf-8")
     assert "ihd-cosmo:load-upload" in js
+    assert "ihd-cosmo:ready" in js
     assert "event.origin !== window.location.origin" in js
+    assert "event.source !== window.parent" in js
     assert "http://" not in js and "https://" not in js
+
+
+def test_upload_extra_warnings_persist_into_fit_warnings() -> None:
+    app = WorkbenchApp(base_prefix="/cosmo")
+    csv_text = "z,value,sigma\n0.1,70.0,3.0\n0.5,90.0,4.0\n1.0,120.0,6.0\n"
+    caveat = "Diagonal errors only (Lakehouse bridge caveat)."
+    st, _ct, body = app.handle(
+        "POST",
+        "/cosmo/api/v1/upload",
+        "",
+        json.dumps(
+            {
+                "filename": "cc.csv",
+                "content": csv_text,
+                "observable": "H_z",
+                "extra_warnings": [caveat],
+            }
+        ).encode("utf-8"),
+    )
+    assert st == 200
+    up = json.loads(body)
+    assert caveat in up["warnings"]
+
+    st_f, _ct_f, body_f = app.handle(
+        "POST",
+        "/cosmo/api/v1/fit",
+        "",
+        json.dumps({"upload_id": up["upload_id"], "branch": "theory-planck"}).encode("utf-8"),
+    )
+    assert st_f == 200
+    fit_data = json.loads(body_f)
+    assert caveat in fit_data["primary"]["warnings"]
+
 
